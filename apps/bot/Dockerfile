@@ -16,6 +16,8 @@ RUN mkdir -p /out && cd packages && find . -type d \( -name dist -o -name assets
 
 FROM base AS deps
 COPY --from=build /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
+# Patch files for patchedDependencies in pnpm-workspace.yaml.
+COPY --from=build /app/patches ./patches
 COPY --from=build /app/apps ./apps-src
 COPY --from=build /app/packages ./packages-src
 # Only the package manifests, then a production install.
