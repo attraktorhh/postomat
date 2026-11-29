@@ -10,3 +10,5 @@ allowBuilds:
   esbuild: true
   sharp: true
   '@matrix-org/matrix-sdk-crypto-nodejs': true
+patchedDependencies:
+  matrix-bot-sdk@0.8.0: patches/matrix-bot-sdk@0.8.0.patch

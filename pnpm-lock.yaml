@@ -216,6 +216,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  matrix-bot-sdk@0.8.0: dff49518d0e63c76f288ceb897f48501884c0cf60861ad4d8f0fdc769c8daa48
+
 importers:
   .:
     dependencies:
@@ -363,7 +366,7 @@ importers:
         version: link:../../packages/workflow
       matrix-bot-sdk:
         specifier: ^0.8.0
-        version: 0.8.0(supports-color@8.1.1)
+        version: 0.8.0(patch_hash=dff49518d0e63c76f288ceb897f48501884c0cf60861ad4d8f0fdc769c8daa48)(supports-color@8.1.1)
 
   apps/e2e:
     dependencies:
@@ -406,7 +409,7 @@ importers:
         version: 7.0.179(zod@4.6.7)
       matrix-bot-sdk:
         specifier: ^0.8.0
-        version: 0.8.0(supports-color@8.1.1)
+        version: 0.8.0(patch_hash=dff49518d0e63c76f288ceb897f48501884c0cf60861ad4d8f0fdc769c8daa48)(supports-color@8.1.1)
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@24.19.2)
@@ -17950,7 +17953,7 @@ snapshots:
 
   math-intrinsics@1.1.0: {}
 
-  matrix-bot-sdk@0.8.0(supports-color@8.1.1):
+  matrix-bot-sdk@0.8.0(patch_hash=dff49518d0e63c76f288ceb897f48501884c0cf60861ad4d8f0fdc769c8daa48)(supports-color@8.1.1):
     dependencies:
       '@matrix-org/matrix-sdk-crypto-nodejs': 0.4.0(supports-color@8.1.1)
       '@types/express': 4.17.25

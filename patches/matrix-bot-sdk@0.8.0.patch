@@ -1,0 +1,45 @@
+diff --git a/lib/e2ee/RustEngine.js b/lib/e2ee/RustEngine.js
+index 09df965fcb3f017840f9e7dcc2d4c751b089c9f8..e4c8f4961fa8974e91cb925a920f2f82e86bf6ee 100644
+--- a/lib/e2ee/RustEngine.js
++++ b/lib/e2ee/RustEngine.js
+@@ -55,6 +55,10 @@ class RustEngine {
+         await this.lock.acquire(exports.SYNC_LOCK_NAME, async () => {
+             const uids = userIds.map(u => new matrix_sdk_crypto_nodejs_1.UserId(u));
+             await this.machine.updateTrackedUsers(uids);
++            // Postomat patch: query the new users' device keys first. Otherwise
++            // getMissingSessions waits 5 s for that query (which only runs later)
++            // while holding the sync lock, for every membership event.
++            await this.runOnly(1 /* RequestType.KeysQuery */);
+             const keysClaim = await this.machine.getMissingSessions(uids);
+             if (keysClaim) {
+                 await this.processKeysClaimRequest(keysClaim);
+@@ -62,8 +66,10 @@ class RustEngine {
+         });
+     }
+     async prepareEncrypt(roomId, roomInfo) {
+-        // TODO: Handle pre-shared invite keys too
+-        const members = (await this.client.getJoinedRoomMembers(roomId)).map(u => new matrix_sdk_crypto_nodejs_1.UserId(u));
++        // Postomat patch (backported from @vector-im/matrix-bot-sdk): share the room key
++        // with invited members too, unless history visibility is "joined". Without this
++        // the first message in a freshly created DM is never decryptable by the invitee.
++        let memberships = ["join", "invite"];
+         let historyVis = 1 /* HistoryVisibility.Joined */;
+         switch (roomInfo.historyVisibility) {
+             case "world_readable":
+@@ -77,8 +83,15 @@ class RustEngine {
+                 break;
+             case "joined":
+             default:
+-            // Default and other cases handled by assignment before switch
++                memberships = ["join"];
++        }
++        const memberIds = new Set();
++        for (const membership of memberships) {
++            for (const ev of await this.client.getRoomMembersByMembership(roomId, membership)) {
++                memberIds.add(ev.membershipFor);
++            }
+         }
++        const members = Array.from(memberIds).map(u => new matrix_sdk_crypto_nodejs_1.UserId(u));
+         const encEv = new EncryptionEvent_1.EncryptionEvent({
+             type: "m.room.encryption",
+             content: roomInfo,
