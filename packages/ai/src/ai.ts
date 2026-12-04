@@ -25,12 +25,20 @@ import { z } from 'zod';
 import {
   addDays,
   candidateSchema,
+  CONSENT_ANSWERS,
+  emptyAiFacts,
+  INTENTS,
   interpretationSchema,
   localDateOf,
   localTimeOf,
+  POST_TYPES,
   TIMEZONE,
   weekdayDe,
+  weekdayOf,
+  weekdayShortDe,
+  type AiFacts,
   type CandidateChoice,
+  type Intent,
   type Env,
   type InterpretContext,
   type Interpretation,
@@ -181,6 +189,269 @@ Lies die Antwort und gib zurück:
 - choice = "none", wenn keins passt ("nein", "keins davon");
 - choice = "unrelated", wenn die Antwort nichts mit der Frage zu tun hat (z. B. ein Änderungswunsch zum Beitrag).`;
 
+// ------------------------------------------------- compact prompts (small models)
+// Layout for prompt caching: the static rules and the calendar (changes once a
+// day) are the system prompt, so a local server keeps them cached; only the
+// short context and the message are new per call. Fields are optional, so the
+// model writes only what the message says instead of a dozen nulls.
+
+const COMPACT_INTERPRET_RULES = `Du liest EINE Chat-Nachricht an Postomat, den Bot des Attraktor e.V. (Makerspace in Hamburg). Mitglieder reichen damit ein Event (Termin im Attraktor) oder ein Projekt (etwas Gebautes) ein. Antworte nur mit JSON. Lass jedes Feld weg, das die Nachricht nicht nennt; wiederhole keine bekannten Angaben.
+
+intent: genau einer aus "Mögliche intents". Eine Zahl oder ein Emoji (1, 1️⃣) beantwortet die letzte Frage des Bots.
+
+Bedeutung der intents:
+provide_info: nennt oder korrigiert Angaben, auch als Antwort auf die Frage
+choose_type: wählt Event (1, "Event", "Workshop", "Termin") oder Projekt (2, "hab was gebaut"); setze type
+answer_consent: Antwort auf die Frage, ob Personen auf dem Foto sind; setze consent: alle_einverstanden (1, alle haben zugestimmt), nicht_gefragt (2, Leute drauf, nicht gefragt), keine_personen (3, niemand drauf)
+decline_photo: hat kein Foto oder will keins schicken
+skip_optional: überspringt die Frage ("weiter", "-", "egal", "weiß ich noch nicht")
+confirm_submit: will abschicken ("abschicken", "passt, schick's ab")
+confirm_yes, confirm_no: Ja oder Nein auf die offene Bestätigung
+request_text_change: will nur die Formulierung der Texte ändern; setze instruction
+note_for_team: Hinweis fürs Medienteam, keine Angabe; setze text
+answer_rueckfrage: Antwort auf die offene Rückfrage des Medienteams
+smalltalk_or_thanks: Gruß, Dank, Smalltalk
+cmd_help: fragt, was du kannst
+cmd_status: will die eigenen Beiträge sehen
+cmd_new: will einen neuen Beitrag anfangen
+cmd_cancel: will den Entwurf verwerfen
+retry: "nochmal"
+unclear: nichts passt sicher
+
+Angaben, nur was DIESE Nachricht nennt, nichts erfinden:
+title: kurzer Titel ohne Datum
+description: 1–2 Sätze mit "du", worum es geht
+date: YYYY-MM-DD, im Kalender nachsehen. "den Freitag danach" = 7 Tage nach dem bekannten Datum
+startTime, endTime: HH:MM ("18 Uhr" = 18:00; "18–21 Uhr" = 18:00 und 21:00)
+places: Zahl ("max. 8 Leute" = 8)
+costs: kurz, z. B. "5 € Material"; "umsonst", "gratis" = "kostenlos"
+audience: Zielgruppe
+trickiest: beim Projekt das Kniffligste
+isWorkshop: true, wenn Teilnehmende etwas lernen oder selbst machen
+type: event oder projekt, wenn erkennbar
+
+Beispiele (Felder immer in dieser Reihenfolge):
+Nachricht: Ich mache am 12.03.2027 von 18 bis 21 Uhr einen Arduino-Workshop, max. 6 Leute, 10 € Material
+{"intent":"provide_info","type":"event","title":"Arduino-Workshop","date":"2027-03-12","startTime":"18:00","endTime":"21:00","places":6,"costs":"10 € Material","isWorkshop":true}
+Nachricht: Ich habe einen Roboterarm gebaut, der Kaffee einschenkt
+{"intent":"provide_info","type":"projekt","title":"Roboterarm","description":"Ein selbstgebauter Roboterarm, der Kaffee einschenkt."}
+Erwartet: places. Nachricht: weiß ich noch nicht
+{"intent":"skip_optional"}
+Erwartet: consent. Nachricht: 2
+{"intent":"answer_consent","consent":"nicht_gefragt"}`;
+
+const COMPACT_TEXT_RULES = `${STYLE}
+Schreibe aus den Angaben:
+hookDe: Instagram-Hook auf Deutsch, eine Frage oder ein Ausruf, mit einem Emoji
+bodyDe: 2–3 kurze deutsche Sätze, Leser mit "du"/"ihr" ansprechen
+titleEn: English title
+bodyEn: 2–3 short English sentences
+shortEn: one English sentence, with date and time if given
+costsEn: only if costs are given, e.g. "€5 for material" or "free"
+Gibt es einen Änderungswunsch, setze ihn um und ändere die vorherigen Texte nur so weit, wie er es verlangt. Hinweise, die das Mitglied dort selbst nennt, darfst du übernehmen.`;
+
+/** Answers that fit any question. */
+const ANYTIME: Intent[] = [
+  'provide_info',
+  'note_for_team',
+  'smalltalk_or_thanks',
+  'cmd_help',
+  'cmd_status',
+  'cmd_new',
+  'cmd_cancel',
+  'unclear',
+];
+/** What else fits the open question (questionnaire style). */
+const FITTING: Record<string, Intent[]> = {
+  confirmation: ['confirm_yes', 'confirm_no'],
+  consent: ['answer_consent'],
+  type: ['choose_type'],
+  submit: [
+    'confirm_submit',
+    'confirm_yes',
+    'confirm_no',
+    'request_text_change',
+  ],
+  retry: ['retry'],
+  photo: ['decline_photo', 'skip_optional'],
+  none: ['choose_type'],
+  fact: ['skip_optional'],
+};
+
+/**
+ * Compact mode: the intents that fit the open question. The JSON grammar of
+ * a local server then rules out the rest, so a small model cannot read "1"
+ * as "Event" while the consent question is open.
+ */
+export function allowedIntents(c: InterpretContext): Intent[] {
+  const key =
+    c.expecting === null
+      ? 'none'
+      : c.expecting in FITTING
+        ? c.expecting
+        : 'fact';
+  const allowed = new Set<Intent>([...FITTING[key], ...ANYTIME]);
+  if (c.openRueckfrage) allowed.add('answer_rueckfrage');
+  return INTENTS.filter((i) => allowed.has(i));
+}
+
+// Patterns and per-intent shapes become part of the JSON grammar on a local
+// server, so the model cannot write "?" as a time or an instruction outside a
+// text change. Patterns use [0-9]: llama.cpp's schema converter has no \d.
+const compactFacts = {
+  type: z.enum(POST_TYPES).optional(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  date: z
+    .string()
+    .regex(/^20[0-9]{2}-[01][0-9]-[0-3][0-9]$/)
+    .optional(),
+  startTime: z
+    .string()
+    .regex(/^[0-2][0-9]:[0-5][0-9]$/)
+    .optional(),
+  endTime: z
+    .string()
+    .regex(/^[0-2][0-9]:[0-5][0-9]$/)
+    .optional(),
+  places: z.number().int().optional(),
+  costs: z.string().optional(),
+  audience: z.string().optional(),
+  trickiest: z.string().optional(),
+  isWorkshop: z.boolean().optional(),
+};
+
+/** One JSON shape per allowed intent; only the fields that intent uses. */
+function compactInterpretationSchema(allowed: Intent[]) {
+  const variants = allowed.map((intent) => {
+    const tag = { intent: z.literal(intent) };
+    switch (intent) {
+      case 'provide_info':
+      case 'choose_type':
+      case 'answer_rueckfrage':
+        return z.object({ ...tag, ...compactFacts });
+      case 'request_text_change':
+        return z.object({ ...tag, instruction: z.string(), ...compactFacts });
+      case 'answer_consent':
+        return z.object({ ...tag, consent: z.enum(CONSENT_ANSWERS) });
+      case 'note_for_team':
+        return z.object({ ...tag, text: z.string() });
+      default:
+        return z.object(tag);
+    }
+  });
+  return z.discriminatedUnion(
+    'intent',
+    variants as unknown as [(typeof variants)[0], ...typeof variants],
+  );
+}
+type CompactInterpretation = Partial<
+  Record<
+    keyof typeof compactFacts | 'consent' | 'instruction' | 'text',
+    unknown
+  >
+> & { intent: Intent };
+
+const compactTextsSchema = z.object({
+  hookDe: z.string(),
+  bodyDe: z.string(),
+  titleEn: z.string(),
+  bodyEn: z.string(),
+  shortEn: z.string(),
+  costsEn: z.string().optional(),
+});
+
+/** A value with no letter or digit ("?", "-", "") is no value. */
+const meaningful = (v: unknown) =>
+  typeof v !== 'string' || /[\p{L}\p{N}]/u.test(v);
+
+function fromCompact(r: CompactInterpretation): Interpretation {
+  const facts = emptyAiFacts();
+  for (const k of Object.keys(facts) as Array<keyof AiFacts>) {
+    const v = r[k];
+    if (v !== undefined && meaningful(v))
+      (facts as Record<string, unknown>)[k] = v;
+  }
+  const str = (v: unknown) =>
+    typeof v === 'string' && meaningful(v) ? v : null;
+  return {
+    intent: r.intent,
+    type: (r.type as Interpretation['type']) ?? null,
+    consent: (r.consent as Interpretation['consent']) ?? null,
+    facts,
+    instruction: str(r.instruction),
+    text: str(r.text),
+  };
+}
+
+/** Week rows from this week's Monday, five weeks. Stable for a whole day. */
+function compactCalendar(now: Date): string {
+  const today = localDateOf(now);
+  const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
+  const rows = Array.from({ length: 5 }, (_, w) =>
+    Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(monday, w * 7 + i);
+      return `${weekdayShortDe(d)} ${d}${d === today ? ' (heute)' : ''}`;
+    }).join(', '),
+  );
+  return `Heute ist ${weekdayDe(today)}, ${today}. Kalender:\n${rows.join('\n')}`;
+}
+
+const factLines = (facts: object): string[] =>
+  Object.entries(facts)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) =>
+      k === 'date' && typeof v === 'string'
+        ? `${k}: ${v} (${weekdayDe(v)})`
+        : `${k}: ${String(v)}`,
+    );
+
+function compactInterpretPrompt(
+  text: string,
+  context: InterpretContext,
+): string {
+  const c = context;
+  return [
+    c.question ? `Letzte Frage des Bots: ${c.question}` : null,
+    c.expecting ? `Erwartet: ${c.expecting}` : null,
+    c.type ? `Typ: ${c.type}` : null,
+    ...factLines(c.facts).map((l) => `Bekannt: ${l}`),
+    c.hasPhoto ? 'Foto: vorhanden' : null,
+    c.pendingConfirmation
+      ? `Offene Bestätigung: ${c.pendingConfirmation}`
+      : null,
+    c.openRueckfrage ? `Offene Rückfrage: ${c.openRueckfrage}` : null,
+    `Mögliche intents: ${allowedIntents(c).join(', ')}`,
+    `Nachricht: ${text}`,
+  ]
+    .filter((l) => l !== null)
+    .join('\n');
+}
+
+function compactTextsPrompt(input: WriteTextsInput): string {
+  const prev = input.previous;
+  return [
+    `Typ: ${input.type}`,
+    ...factLines(input.facts),
+    ...(prev
+      ? [
+          'Vorherige Texte:',
+          ...factLines({
+            hookDe: prev.hookDe,
+            bodyDe: prev.bodyDe,
+            titleEn: prev.titleEn,
+            bodyEn: prev.bodyEn,
+            shortEn: prev.shortEn,
+            costsEn: prev.costsEn,
+          }),
+        ]
+      : []),
+    input.instruction ? `Änderungswunsch: ${input.instruction}` : null,
+  ]
+    .filter((l) => l !== null)
+    .join('\n');
+}
+
 function nowLine(now: Date): string {
   const date = localDateOf(now);
   // A small calendar, so the model looks dates up instead of computing them.
@@ -257,9 +528,16 @@ export function createAiService(
     timeoutMs: number;
     /** AI SDK reasoning level; undefined = provider default. */
     reasoning?: Env['AI_REASONING'];
+    /** Prompt layout; `compact` for small local models (see AI_PROMPT_STYLE). */
+    style?: Env['AI_PROMPT_STYLE'];
+    /** Sampling temperature for reading messages; undefined = provider default. */
+    temperature?: number;
+    /** Sampling temperature for the channel texts; undefined = provider default. */
+    textTemperature?: number;
     logger?: AiLogger;
   },
 ): AiService {
+  const compact = opts.style === 'compact';
   const log = opts.logger ?? { warn: (m, d) => console.warn(m, d ?? '') };
   const status: AiStatus = {
     lastError: null,
@@ -282,6 +560,8 @@ export function createAiService(
     // otherwise), retries retryable HTTP errors and enforces the timeout. Both
     // tries share one deadline, so a call never takes much more than timeoutMs.
     const deadline = Date.now() + opts.timeoutMs;
+    const temperature =
+      output.name === 'texts' ? opts.textTemperature : opts.temperature;
     const once = async (): Promise<T> => {
       const res = await generateText({
         model,
@@ -294,6 +574,7 @@ export function createAiService(
         // No maxOutputTokens: reasoning tokens count against it, and the
         // limits differ per model. The timeout bounds a runaway answer.
         ...(opts.reasoning ? { reasoning: opts.reasoning } : {}),
+        ...(temperature !== undefined ? { temperature } : {}),
       });
       if (res.finishReason === 'content-filter')
         throw new AiError('refusal', 'AI provider refused the request');
@@ -331,6 +612,20 @@ export function createAiService(
   return {
     async interpret({ text, context, now }) {
       // Only the message, known facts and dialog context – no Matrix IDs, no names.
+      if (compact)
+        return fromCompact(
+          await run(
+            'interpret',
+            {
+              name: 'interpretation',
+              schema: compactInterpretationSchema(
+                allowedIntents(context),
+              ) as z.ZodType<CompactInterpretation>,
+            },
+            `${COMPACT_INTERPRET_RULES}\n\n${compactCalendar(now)}`,
+            compactInterpretPrompt(text, context),
+          ),
+        );
       return run(
         'interpret',
         { name: 'interpretation', schema: interpretationSchema },
@@ -350,6 +645,32 @@ export function createAiService(
       );
     },
     async interpretCandidateReply({ text, candidates }) {
+      if (compact) {
+        // A closed list instead of "number or word": only real numbers exist.
+        const options: [string, ...string[]] = [
+          'none',
+          'unrelated',
+          ...candidates.map((_, i) => String(i + 1)),
+        ];
+        const r = await run(
+          'candidate',
+          {
+            name: 'candidate',
+            schema: z.object({ choice: z.enum(options) }),
+          },
+          CANDIDATE_RULES,
+          [
+            ...candidates.map(
+              (c, i) => `${i + 1}: ${c.title}, ${c.date}, ${c.time}`,
+            ),
+            `Antwort: ${text}`,
+          ].join('\n'),
+        );
+        const n = Number(r.choice);
+        return Number.isInteger(n)
+          ? { choice: n }
+          : { choice: r.choice as 'none' | 'unrelated' };
+      }
       const r = await run(
         'candidate',
         { name: 'candidate', schema: candidateSchema },
@@ -368,21 +689,29 @@ export function createAiService(
       return { choice: r.choice };
     },
     async writeTexts({ type, facts, instruction, previous }) {
-      const r = await run(
-        'texts',
-        { name: 'texts', schema: textsSchema },
-        `${STYLE}\nSchreibe Texte für Instagram, Website und Meetup nach dem Attraktor-Stil.
+      const r = compact
+        ? await run(
+            'texts',
+            { name: 'texts', schema: compactTextsSchema },
+            COMPACT_TEXT_RULES,
+            compactTextsPrompt({ type, facts, instruction, previous }),
+            { check: (v) => checkTextLimits(v) },
+          )
+        : await run(
+            'texts',
+            { name: 'texts', schema: textsSchema },
+            `${STYLE}\nSchreibe Texte für Instagram, Website und Meetup nach dem Attraktor-Stil.
 Gibt es einen aenderungswunsch, setze ihn um; Hinweise, die das Mitglied dort selbst nennt (z. B. „Lötkolben sind da“), darfst du übernehmen.
 Gibt es vorherigeTexte, ändere sie nur so weit, wie der Wunsch es verlangt.`,
-        JSON.stringify({
-          typ: type,
-          angaben: facts,
-          vorherigeTexte: previous ?? null,
-          aenderungswunsch: instruction ?? null,
-        }),
-        { check: (v) => checkTextLimits(v) },
-      );
-      const t = (v: string | null) => v?.trim() ?? '';
+            JSON.stringify({
+              typ: type,
+              angaben: facts,
+              vorherigeTexte: previous ?? null,
+              aenderungswunsch: instruction ?? null,
+            }),
+            { check: (v) => checkTextLimits(v) },
+          );
+      const t = (v: string | null | undefined) => v?.trim() ?? '';
       const texts: AiTexts = {
         hookDe: t(r.hookDe),
         bodyDe: t(r.bodyDe),
@@ -397,6 +726,26 @@ Gibt es vorherigeTexte, ändere sie nur so weit, wie der Wunsch es verlangt.`,
       return texts;
     },
     async probe() {
+      if (compact) {
+        await run(
+          'probe',
+          {
+            name: 'interpretation',
+            schema: compactInterpretationSchema(INTENTS.slice()),
+          },
+          `${COMPACT_INTERPRET_RULES}\n\n${compactCalendar(new Date())}`,
+          compactInterpretPrompt('Hallo', {
+            expecting: null,
+            type: null,
+            facts: {},
+            hasPhoto: false,
+            openRueckfrage: null,
+            pendingConfirmation: null,
+          }),
+          { schemaRetry: false },
+        );
+        return;
+      }
       await run(
         'probe',
         { name: 'interpretation', schema: interpretationSchema },
@@ -514,6 +863,9 @@ export function createAiFromEnv(
   return createAiService(languageModelFromEnv(env, opts), {
     timeoutMs: env.AI_TIMEOUT_MS,
     reasoning: env.AI_REASONING,
+    style: env.AI_PROMPT_STYLE,
+    temperature: env.AI_TEMPERATURE,
+    textTemperature: env.AI_TEXT_TEMPERATURE,
     logger: log,
   });
 }
