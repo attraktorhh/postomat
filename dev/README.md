@@ -165,6 +165,28 @@ options below use `AI_PROVIDER=openai-compatible`; hosted providers (`deepseek`,
   `AI_BASE_URL=http://localhost:11434/v1`, `AI_MODEL=qwen2.5:7b-instruct` (the
   `.env.example` default). A small local model is slower and less exact than a hosted
   one; `pnpm nx run ai:eval` measures it.
+- **llama.cpp on a small CPU** (no container): for a CPU-only box such as an Intel N150.
+  Build `llama-server` natively (`cmake -B build -DGGML_NATIVE=ON && cmake --build build
+--target llama-server`); the generic nixpkgs/distro builds often lack AVX2 and are
+  ~3× slower. Serve a GGUF with three slots, so interpret, texts and Meetup calls each keep
+  their prompt cache:
+  `llama-server -m Ministral-3-3B-Instruct-2512-Q4_K_M.gguf --alias ministral-3b -t 4 -np 3 -c 12288 --jinja --port 8091`.
+  Then `AI_BASE_URL=http://localhost:8091/v1`, `AI_MODEL=ministral-3b`,
+  `AI_PROMPT_STYLE=compact`, `AI_TIMEOUT_MS=120000` (the first call after a start reads the
+  whole rules prompt; the startup probe does that). Set `AI_TEMPERATURE=0` too: llama.cpp
+  samples at 0.8 by default, and a small model then sometimes copies values from the
+  prompt examples or invents a title. `AI_TEXT_TEMPERATURE` (e.g. `0.7`) keeps some
+  variety in the channel texts. `pnpm nx run e2e:chat-bench out.json` plays four member
+  chats through the real bot with that model and records every reply, AI call and
+  duration (Postgres from docker compose needed). The same chats run with the scripted AI in
+  the e2e suite (`apps/e2e/tests/member-chats.spec.ts`).
+- **llama.cpp on the integrated GPU** (Vulkan, e.g. the N150's Intel graphics): build with
+  `-DGGML_VULKAN=ON` (needs the Vulkan headers and loader, `glslc` and the SPIR-V headers)
+  and serve with `-ngl 99`. The GPU reads prompts 5–10× faster than the CPU; writing stays
+  about as fast, since both share the memory. With Mesa 26.1 on the N150 two things gave
+  garbage (empty or endless answers; perplexity = vocabulary size): the cooperative-matrix
+  path and micro-batches of 512. Serve with `GGML_VK_DISABLE_COOPMAT=1` and `-ub 256`, and
+  check a new driver or llama.cpp version with `llama-perplexity` against the CPU build.
 
 ### WordPress (profile `channels`)
 

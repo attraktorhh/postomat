@@ -11,6 +11,11 @@ const optional = z
     v === undefined || v.trim() === '' ? undefined : v.trim(),
   );
 const int = (def: number) => z.coerce.number().int().positive().default(def);
+/** Sampling temperature 0–2; empty or unset = the provider's default. */
+const temperature = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.coerce.number().min(0).max(2).optional(),
+);
 
 export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
@@ -77,6 +82,20 @@ export const envSchema = z.object({
       ])
       .optional(),
   ),
+  /**
+   * `standard`: the full prompts with every schema field required (strict
+   * structured outputs). `compact`: short prompts, a cache-friendly layout
+   * (static text first) and optional fields, so a small local model on a CPU
+   * reads and writes far fewer tokens per message.
+   */
+  AI_PROMPT_STYLE: z.enum(['standard', 'compact']).default('standard'),
+  /**
+   * Temperature for reading messages (interpretation, candidate). Unset = the
+   * provider's default (llama.cpp: 0.8). 0 makes small models far steadier.
+   */
+  AI_TEMPERATURE: temperature,
+  /** Temperature for writing the channel texts; unset = provider default. */
+  AI_TEXT_TEMPERATURE: temperature,
   AI_TIMEOUT_MS: int(20000),
   /** How long bot and worker wait for the AI endpoint at startup. */
   AI_STARTUP_TIMEOUT_MS: int(120000),
