@@ -121,6 +121,14 @@ geprüfte Ergebnisse; Postomat prüft Datum, Uhrzeit und Zahlen danach selbst un
   des Modells; `none` ist für den Chat schneller. Beispiel DeepSeek: `AI_PROVIDER=deepseek`,
   `AI_MODEL=deepseek-flash`, `AI_API_KEY=…`, `AI_REASONING=none`.
 
+- **Kleine lokale Modelle:** `AI_PROMPT_STYLE=compact` nimmt kurze, cachebare Prompts und lässt per
+  JSON-Grammatik nur die Antworten zu, die zur offenen Frage passen. `AI_TEMPERATURE=0` (Nachrichten
+  lesen) macht kleine Modelle deutlich verlässlicher, `AI_TEXT_TEMPERATURE` gilt für die Kanaltexte.
+  Einrichtung mit llama.cpp auf CPU oder integrierter Grafik: [`dev/README.md`](./dev/README.md#ai-endpoint-fake-llm-and-ollama).
+  `pnpm nx run e2e:chat-bench out.json` spielt vier Mitglieder-Chats mit dem konfigurierten Modell
+  durch und schreibt jede Antwort und jede Dauer mit; dieselben Chats laufen mit der Skript-KI in
+  der e2e-Suite.
+
 - **Datenschutz:** An das Modell gehen nur der Nachrichtentext, die bisher bekannten Angaben und der
   Gesprächskontext (welche Frage offen ist). Nie Matrix-IDs, Anzeigenamen oder Benutzernamen. Mitglieder-
   Nachrichten landen damit beim konfigurierten Anbieter; das gehört in die Einwilligungstexte.

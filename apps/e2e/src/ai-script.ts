@@ -131,6 +131,59 @@ export const E2E_RULES: InterpretRule[] = [
     match: 'Bitte nicht vor Montag posten',
     result: { intent: 'note_for_team', text: 'nicht vor Montag posten' },
   },
+  // The member chats (member-chats.ts).
+  {
+    match:
+      'Mach den Text bitte etwas lockerer und erwähn, dass Lötkolben da sind',
+    result: {
+      intent: 'request_text_change',
+      instruction: 'lockerer; erwähnen, dass Lötkolben da sind',
+    },
+  },
+  {
+    match: 'nee, keiner drauf',
+    result: { intent: 'answer_consent', consent: 'keine_personen' },
+  },
+  { match: 'passt so, schick’s ab', result: { intent: 'confirm_submit' } },
+  {
+    match:
+      'Wir machen am ersten Samstag im Dezember ein Repair Café, 14–18 Uhr, kostenlos, jeder kann kaputte Sachen mitbringen',
+    result: {
+      intent: 'provide_info',
+      type: 'event',
+      facts: {
+        title: 'Repair Café',
+        date: '2026-12-05',
+        startTime: '14:00',
+        endTime: '18:00',
+        costs: 'kostenlos',
+        audience: 'alle',
+      },
+    },
+  },
+  { match: 'egal', result: { intent: 'skip_optional' } },
+  { match: 'nö', result: { intent: 'decline_photo' } },
+  {
+    match: 'ach, und eigentlich erst ab 15 Uhr',
+    result: { intent: 'provide_info', facts: { startTime: '15:00' } },
+  },
+  {
+    match: 'Ich möchte einen 3D-Druck-Workshop machen',
+    result: {
+      intent: 'provide_info',
+      type: 'event',
+      facts: { isWorkshop: true },
+    },
+  },
+  {
+    match: 'Dienstag in zwei Wochen um 19 Uhr',
+    result: {
+      intent: 'provide_info',
+      facts: { date: '2026-12-08', startTime: '19:00' },
+    },
+  },
+  { match: 'vergiss es, lösch den Entwurf', result: { intent: 'cmd_cancel' } },
+  { match: 'jo, weg damit', result: { intent: 'confirm_yes' } },
   // Answers to a free-text question go into the asked field.
   {
     match: (_t, ctx) => FREE_TEXT.includes(String(ctx.erwartet)),

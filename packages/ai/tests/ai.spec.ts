@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { emptyAiFacts, loadEnv, type InterpretContext } from '@postomat/core';
+import {
+  emptyAiFacts,
+  INTENTS,
+  loadEnv,
+  type InterpretContext,
+} from '@postomat/core';
 import {
   AiError,
+  allowedIntents,
   createAiFromEnv,
   createAiService,
   requireAiConfig,
@@ -354,6 +360,79 @@ describe('provider packages and structured-output modes', () => {
     expect(systemText(requests[0].body)).toContain('"intent"');
   });
 
+  it('AI_PROMPT_STYLE=compact: static system prompt, optional fields, short context', async () => {
+    const env = {
+      AI_BASE_URL: 'http://llm.test/v1',
+      AI_MODEL: 'm',
+      AI_PROMPT_STYLE: 'compact',
+    };
+    // The model only writes what the message says.
+    const { ai, requests } = ask(env, {
+      intent: 'provide_info',
+      startTime: '18:00',
+    });
+    const r = await ai.interpret({ text: '18 Uhr', context, now: NOW });
+    expect(r).toEqual({
+      intent: 'provide_info',
+      type: null,
+      consent: null,
+      facts: { ...emptyAiFacts(), startTime: '18:00' },
+      instruction: null,
+      text: null,
+    });
+    const body = requests[0].body;
+    const schema = (
+      body['response_format'] as { json_schema: { schema: unknown } }
+    ).json_schema.schema;
+    // One shape per intent that fits the open question (startTime).
+    const shapes = (
+      schema as unknown as {
+        oneOf: Array<{
+          properties: { intent: { const: string } };
+          required: string[];
+        }>;
+      }
+    ).oneOf;
+    const intents = shapes.map((v) => v.properties.intent.const);
+    expect(intents).toContain('skip_optional');
+    expect(intents).not.toContain('answer_consent');
+    expect(intents).not.toContain('confirm_submit');
+    const shape = (i: string) =>
+      shapes.find((v) => v.properties.intent.const === i)!;
+    expect(shape('provide_info').required).toEqual(['intent']);
+    expect(shape('note_for_team').required).toEqual(['intent', 'text']);
+    // Cacheable: the system prompt is the same all day, the time of day and
+    // the context are in the user message.
+    const later = ask(env, { intent: 'unclear' });
+    await later.ai.interpret({
+      text: 'x',
+      context: { ...context, expecting: 'date' },
+      now: new Date('2026-11-23T20:59:00Z'),
+    });
+    expect(systemText(later.requests[0].body)).toBe(systemText(body));
+    expect(systemText(body)).toContain('Mo 2026-11-23 (heute)');
+    expect(systemText(body)).not.toContain('14:02');
+    const user = JSON.stringify(body['messages']);
+    expect(user).not.toContain('14:02');
+    expect(user).toContain('Erwartet: startTime');
+    expect(user).toContain('Bekannt: date: 2026-11-27 (Freitag)');
+    expect(user).not.toMatch(/@\w+:|lena/i);
+
+    const texts = ask(env, {
+      hookDe: 'Löten lernen? 🔥',
+      bodyDe: 'Komm vorbei.',
+      titleEn: 'Soldering',
+      bodyEn: 'Come by.',
+      shortEn: 'Soldering on Friday.',
+    });
+    const t = await texts.ai.writeTexts({
+      type: 'event',
+      facts: { title: 'Lötkurs' },
+    });
+    expect(t.costsEn).toBeUndefined();
+    expect(t.hookDe).toBe('Löten lernen? 🔥');
+  });
+
   it('passes AI_REASONING to the provider', async () => {
     const { ai, requests } = ask(
       {
@@ -366,5 +445,184 @@ describe('provider packages and structured-output modes', () => {
     );
     await ai.interpret({ text: 'x', context, now: NOW });
     expect(JSON.stringify(requests[0].body)).toContain('disabled');
+  });
+
+  it('AI_TEMPERATURE for reading, AI_TEXT_TEMPERATURE for the texts; unset sends none', async () => {
+    const env = { AI_BASE_URL: 'http://llm.test/v1', AI_MODEL: 'm' };
+    const read = ask({ ...env, AI_TEMPERATURE: '0' }, interpretation());
+    await read.ai.interpret({ text: 'x', context, now: NOW });
+    expect(read.requests[0].body['temperature']).toBe(0);
+
+    const write = ask(
+      {
+        ...env,
+        AI_PROMPT_STYLE: 'compact',
+        AI_TEMPERATURE: '0',
+        AI_TEXT_TEMPERATURE: '0.7',
+      },
+      {
+        hookDe: 'Löten? 🔥',
+        bodyDe: 'Komm vorbei.',
+        titleEn: 'Soldering',
+        bodyEn: 'Come by.',
+        shortEn: 'Soldering.',
+      },
+    );
+    await write.ai.writeTexts({ type: 'event', facts: { title: 'Lötkurs' } });
+    expect(write.requests[0].body['temperature']).toBe(0.7);
+
+    const unset = ask({ ...env, AI_TEMPERATURE: ' ' }, interpretation());
+    await unset.ai.interpret({ text: 'x', context, now: NOW });
+    expect(unset.requests[0].body).not.toHaveProperty('temperature');
+  });
+
+  describe('AI_PROMPT_STYLE=compact', () => {
+    const env = {
+      AI_BASE_URL: 'http://llm.test/v1',
+      AI_MODEL: 'm',
+      AI_PROMPT_STYLE: 'compact',
+    };
+    const intentsOf = (body: Record<string, unknown>) =>
+      (
+        (body['response_format'] as { json_schema: { schema: unknown } })
+          .json_schema.schema as {
+          oneOf: Array<{ properties: { intent: { const: string } } }>;
+        }
+      ).oneOf.map((v) => v.properties.intent.const);
+
+    it('drops placeholder values ("?", "-") the model writes for unknown facts', async () => {
+      const { ai } = ask(env, {
+        intent: 'provide_info',
+        title: '?',
+        costs: '-',
+        places: 8,
+      });
+      const r = await ai.interpret({ text: 'x', context, now: NOW });
+      expect(r.facts.title).toBeNull();
+      expect(r.facts.costs).toBeNull();
+      expect(r.facts.places).toBe(8);
+    });
+
+    it('the calendar starts on this week’s Monday and spans five weeks', async () => {
+      const { ai, requests } = ask(env, { intent: 'unclear' });
+      // Sunday 2026-11-29: the week began on Monday 2026-11-23.
+      await ai.interpret({
+        text: 'x',
+        context,
+        now: new Date('2026-11-29T10:00:00Z'),
+      });
+      const system = systemText(requests[0].body);
+      expect(system).toContain('Heute ist Sonntag, 2026-11-29.');
+      expect(system).toMatch(/Kalender:\nMo 2026-11-23, /);
+      expect(system).toContain('So 2026-11-29 (heute)');
+      expect(system).toContain('So 2026-12-27');
+      expect(system).not.toContain('2026-12-28');
+    });
+
+    it('Meetup candidates: a closed list of the real numbers', async () => {
+      const candidates = [
+        { title: 'Lötkurs', date: '2026-12-11', time: '18:00' },
+        { title: 'Repair Café', date: '2026-12-05', time: '14:00' },
+      ];
+      const two = ask(env, { choice: '2' });
+      expect(
+        await two.ai.interpretCandidateReply({
+          text: 'das zweite',
+          candidates,
+        }),
+      ).toEqual({ choice: 2 });
+      const schema = (
+        two.requests[0].body['response_format'] as {
+          json_schema: {
+            schema: { properties: { choice: { enum: string[] } } };
+          };
+        }
+      ).json_schema.schema;
+      expect([...schema.properties.choice.enum].sort()).toEqual([
+        '1',
+        '2',
+        'none',
+        'unrelated',
+      ]);
+      expect(JSON.stringify(two.requests[0].body['messages'])).toContain(
+        '2: Repair Café, 2026-12-05, 14:00',
+      );
+
+      const none = ask(env, { choice: 'none' });
+      expect(
+        await none.ai.interpretCandidateReply({ text: 'keins', candidates }),
+      ).toEqual({ choice: 'none' });
+    });
+
+    it('the startup probe uses the compact prompt with every intent', async () => {
+      const { ai, requests } = ask(env, { intent: 'smalltalk_or_thanks' });
+      await ai.probe();
+      expect(systemText(requests[0].body)).toContain('Heute ist');
+      expect(intentsOf(requests[0].body)).toEqual([...INTENTS]);
+      expect(JSON.stringify(requests[0].body['messages'])).toContain(
+        'Nachricht: Hallo',
+      );
+    });
+  });
+});
+
+describe('allowedIntents (compact questionnaire)', () => {
+  const ctx = (over: Partial<InterpretContext>): InterpretContext => ({
+    ...context,
+    ...over,
+  });
+
+  it('only the consent answer fits the consent question, not a post type', () => {
+    const a = allowedIntents(ctx({ expecting: 'consent' }));
+    expect(a).toContain('answer_consent');
+    expect(a).not.toContain('choose_type');
+    expect(a).not.toContain('confirm_submit');
+    // Commands and corrections fit any question.
+    expect(a).toEqual(expect.arrayContaining(['provide_info', 'cmd_cancel']));
+  });
+
+  it('a new conversation may choose the type; a fact question may be skipped', () => {
+    expect(allowedIntents(ctx({ expecting: null }))).toContain('choose_type');
+    const title = allowedIntents(ctx({ expecting: 'title' }));
+    expect(title).toContain('skip_optional');
+    expect(title).not.toContain('answer_consent');
+  });
+
+  it('the review allows submit, yes/no and a text wish', () => {
+    expect(allowedIntents(ctx({ expecting: 'submit' }))).toEqual(
+      expect.arrayContaining([
+        'confirm_submit',
+        'confirm_yes',
+        'confirm_no',
+        'request_text_change',
+      ]),
+    );
+  });
+
+  it('an open Rückfrage adds its answer', () => {
+    expect(allowedIntents(ctx({ expecting: 'title' }))).not.toContain(
+      'answer_rueckfrage',
+    );
+    expect(
+      allowedIntents(ctx({ expecting: 'title', openRueckfrage: 'Ab wann?' })),
+    ).toContain('answer_rueckfrage');
+  });
+
+  it('keeps the canonical intent order', () => {
+    const a = allowedIntents(ctx({ expecting: 'photo' }));
+    expect(a).toEqual(INTENTS.filter((i) => a.includes(i)));
+  });
+});
+
+describe('temperature settings', () => {
+  it('accepts 0–2, treats empty as unset, rejects anything else', () => {
+    expect(loadEnv({ AI_TEMPERATURE: '0' }).AI_TEMPERATURE).toBe(0);
+    expect(loadEnv({ AI_TEXT_TEMPERATURE: '0.7' }).AI_TEXT_TEMPERATURE).toBe(
+      0.7,
+    );
+    expect(loadEnv({ AI_TEMPERATURE: '' }).AI_TEMPERATURE).toBeUndefined();
+    expect(loadEnv({}).AI_TEXT_TEMPERATURE).toBeUndefined();
+    expect(() => loadEnv({ AI_TEMPERATURE: '3' })).toThrow();
+    expect(() => loadEnv({ AI_TEMPERATURE: 'warm' })).toThrow();
   });
 });
