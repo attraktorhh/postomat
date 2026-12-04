@@ -1,9 +1,9 @@
 # Postomat on Coolify (build pack "Docker Compose", this file as compose location).
 #
-# Runs Postgres, worker, bot and web. Everything else (Matrix homeserver, OIDC,
-# WordPress, MediaWiki, Nextcloud, Meetup feed, LLM) is external and configured
-# through Coolify environment variables – see .env.example and the README
-# section "Echte Dienste". Without WordPress/MediaWiki credentials those
+# Runs Postgres, a local LLM (llama.cpp, CPU), worker, bot and web. Everything
+# else (Matrix homeserver, OIDC, WordPress, MediaWiki, Nextcloud, Meetup feed)
+# is external and configured through Coolify environment variables – see
+# .env.example and the README section "Echte Dienste". Without WordPress/MediaWiki credentials those
 # channels run as copy helpers; without Nextcloud credentials photos and
 # banners go to the shared `media` volume.
 #
@@ -12,6 +12,15 @@
 #               device's keys live only here.
 #   media     – photo/banner fallback store, shared by bot, worker and web.
 #   pgdata    – Postgres.
+#   llm-models – the GGUF model, downloaded from Hugging Face on the first start
+#               (~2 GB for Ministral 3B; the worker waits until it is loaded).
+#
+# Local model: AI_PROVIDER=openai-compatible, AI_BASE_URL=http://llm:8080/v1,
+# AI_MODEL=local, AI_PROMPT_STYLE=compact, AI_TEMPERATURE=0,
+# AI_TEXT_TEMPERATURE=0.7, AI_TIMEOUT_MS=300000, AI_STARTUP_TIMEOUT_MS=600000.
+# LLM_HF_MODEL picks another GGUF (repo:quant), e.g.
+# mistralai/Ministral-3-8B-Instruct-2512-GGUF:Q4_K_M: better answers, about half
+# as fast, needs LLM_MEM_LIMIT=9g. LLM_THREADS caps the CPU cores it uses.
 #
 # Migrations run in the worker on every start; bot and web wait for it.
 services:
@@ -37,6 +46,41 @@ services:
       - media:/data/media
     restart: 'no'
     exclude_from_hc: true
+
+  # OpenAI-compatible endpoint for bot and worker; not published outside.
+  # RAM: Ministral 3B ~3.5 GB, 8B ~8 GB (model + context for three slots).
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-b9191
+    # A shared host: cap memory and cores so the model cannot starve the rest.
+    mem_limit: ${LLM_MEM_LIMIT:-5g}
+    command:
+      - -hf
+      - ${LLM_HF_MODEL:-mistralai/Ministral-3-3B-Instruct-2512-GGUF:Q4_K_M}
+      - -t
+      - ${LLM_THREADS:-4}
+      - --no-mmproj
+      - --alias
+      - local
+      # Three slots, so interpret, texts and Meetup calls each keep their
+      # prompt cache.
+      - -np
+      - '3'
+      - -c
+      - '12288'
+      - --jinja
+      - --no-ui
+    environment:
+      LLAMA_CACHE: /models
+    volumes:
+      - llm-models:/models
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:8080/health']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      # The first start downloads the model (and the unused vision projector,
+      # ~0.8 GB, which -hf fetches despite --no-mmproj).
+      start_period: 2h
 
   worker:
     build:
@@ -93,6 +137,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      llm:
+        condition: service_healthy
       volume-init:
         condition: service_completed_successfully
 
@@ -125,3 +171,4 @@ volumes:
   pgdata:
   media:
   bot-data:
+  llm-models:
