@@ -86,6 +86,20 @@ services:
     build:
       context: .
       dockerfile: apps/worker/Dockerfile
+    # Startup waits for the AI endpoint (AI_STARTUP_TIMEOUT_MS): the first
+    # request to a local model on a busy CPU reads the whole rules prompt.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15m
     environment: &app-env
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -146,6 +160,20 @@ services:
     build:
       context: .
       dockerfile: apps/bot/Dockerfile
+    # Startup waits for the AI endpoint (AI_STARTUP_TIMEOUT_MS): the first
+    # request to a local model on a busy CPU reads the whole rules prompt.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15m
     environment: *app-env
     volumes:
       - bot-data:/data
