@@ -68,6 +68,12 @@ services:
       AI_API_KEY: ${AI_API_KEY:-}
       AI_STRUCTURED_OUTPUT: ${AI_STRUCTURED_OUTPUT:-json_schema}
       AI_REASONING: ${AI_REASONING:-}
+      # Small local models (llama.cpp): compact, AI_TEMPERATURE=0, longer timeouts.
+      AI_PROMPT_STYLE: ${AI_PROMPT_STYLE:-standard}
+      AI_TEMPERATURE: ${AI_TEMPERATURE:-}
+      AI_TEXT_TEMPERATURE: ${AI_TEXT_TEMPERATURE:-}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-20000}
+      AI_STARTUP_TIMEOUT_MS: ${AI_STARTUP_TIMEOUT_MS:-120000}
       # Channels (empty credentials = copy helper)
       WORDPRESS_URL: ${WORDPRESS_URL:-http://localhost:8081}
       WORDPRESS_USERNAME: ${WORDPRESS_USERNAME:-}
