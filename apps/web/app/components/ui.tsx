@@ -1,4 +1,4 @@
-import { Alert } from '@heroui/react';
+import { Alert, Button, Spinner } from '@heroui/react';
 import { Link } from 'react-router';
 
 /**
@@ -135,5 +135,27 @@ export function Quote({
         „{children}“
       </blockquote>
     </figure>
+  );
+}
+
+/**
+ * Submit button with a visible pending state. HeroUI's `isPending` only
+ * disables the button; the spinner has to be rendered by the children.
+ */
+export function PendingButton({
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, 'children'> & {
+  children: React.ReactNode;
+}) {
+  return (
+    <Button {...props}>
+      {({ isPending }) => (
+        <>
+          {isPending && <Spinner color="current" size="sm" />}
+          {children}
+        </>
+      )}
+    </Button>
   );
 }

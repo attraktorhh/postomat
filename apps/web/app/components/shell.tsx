@@ -75,7 +75,7 @@ export function Shell({
             ))}
           </nav>
           <div className="flex items-center justify-end gap-2 md:ml-auto">
-            <span className="hidden text-meta text-muted sm:inline">
+            <span className="max-w-32 truncate text-meta text-muted">
               @{user.username}
             </span>
             <LogoutButton />

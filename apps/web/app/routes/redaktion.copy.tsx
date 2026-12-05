@@ -7,7 +7,6 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { Button } from '@heroui/react';
 import { CHANNELS, type ChannelId } from '@postomat/core';
 import { COPY_IMAGE_FORMAT } from '@postomat/channel-copy';
 import { CHANNEL_NAMES } from '@postomat/templates';
@@ -31,6 +30,7 @@ import {
   Notice,
   PageHeader,
   Section,
+  PendingButton,
 } from '../components/ui';
 
 /**
@@ -238,14 +238,14 @@ export default function CopyHelper() {
             <LinkForm channel={channel} pending={busy('link')} />
             <Form method="post" className="border-t border-border pt-3">
               <input type="hidden" name="intent" value="skip" />
-              <Button
+              <PendingButton
                 type="submit"
                 size="sm"
                 variant="tertiary"
                 isPending={busy('skip')}
               >
                 Überspringen
-              </Button>
+              </PendingButton>
             </Form>
           </div>
         )}
@@ -283,9 +283,14 @@ function LinkForm({
         }
         className="pm-input flex-1 basis-56"
       />
-      <Button type="submit" size="sm" variant="primary" isPending={pending}>
+      <PendingButton
+        type="submit"
+        size="sm"
+        variant="primary"
+        isPending={pending}
+      >
         Link eintragen
-      </Button>
+      </PendingButton>
     </Form>
   );
 }

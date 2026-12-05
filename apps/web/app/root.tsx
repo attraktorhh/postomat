@@ -37,6 +37,16 @@ export default function App() {
   return <Outlet />;
 }
 
+/** Our own German error texts – not React Router's "Error: No route matches …". */
+function ownMessage(data: unknown): boolean {
+  return (
+    typeof data === 'string' &&
+    data !== '' &&
+    data !== 'Nicht gefunden' &&
+    !data.startsWith('Error:')
+  );
+}
+
 export function ErrorBoundary() {
   const error = useRouteError();
   const forbidden = isRouteErrorResponse(error) && error.status === 403;
@@ -75,9 +85,11 @@ export function ErrorBoundary() {
               ? reason
               : forbidden
                 ? 'Dein Attraktor-Login gehört zu keiner Postomat-Gruppe (mitglieder, medienteam, postomat-admin). Frag das Medienteam, wenn das nicht stimmt.'
-                : isRouteErrorResponse(error)
-                  ? String(error.data)
-                  : 'Da ist etwas schiefgegangen.'}
+                : notFound && !ownMessage(error.data)
+                  ? 'Diese Seite gibt es nicht. Vielleicht ist der Link veraltet.'
+                  : isRouteErrorResponse(error)
+                    ? String(error.data)
+                    : 'Da ist etwas schiefgegangen.'}
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <Link

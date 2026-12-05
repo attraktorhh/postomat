@@ -52,6 +52,7 @@ import {
 } from '../components/status';
 import { ChannelPreviews } from '../components/previews';
 import { bannerSrc } from '../urls';
+import { decisionKeys, resultSlot } from '../components/result-slot';
 import {
   ActionResultNotice,
   Notice,
@@ -59,6 +60,7 @@ import {
   Quote,
   Section,
   type ActionResult,
+  PendingButton,
 } from '../components/ui';
 
 const SWATCH: Record<BannerColor, [string, string]> = {
@@ -221,6 +223,9 @@ function ResultFor({
   last: string | null;
   result: ActionResult;
 }) {
+  const nav = useNavigation();
+  // While the next action is being sent, the previous result is stale.
+  if (nav.state === 'submitting') return null;
   if (!last || !keys.includes(last)) return null;
   return <ActionResultNotice result={result} />;
 }
@@ -303,9 +308,9 @@ function ChannelEditor({
       )}
       {editable && (
         <div>
-          <Button type="submit" variant="primary" isPending={saving}>
+          <PendingButton type="submit" variant="primary" isPending={saving}>
             {ch.name}-Text speichern
-          </Button>
+          </PendingButton>
         </div>
       )}
       <ResultFor
@@ -379,14 +384,14 @@ function ChannelStatusRows({
                 <Form method="post">
                   <input type="hidden" name="intent" value="retry" />
                   <input type="hidden" name="channel" value={c.channel} />
-                  <Button
+                  <PendingButton
                     type="submit"
                     size="sm"
                     variant="secondary"
                     isPending={busy('retry', c.channel)}
                   >
                     Erneut versuchen
-                  </Button>
+                  </PendingButton>
                 </Form>
               )}
               {c.mode === 'copy' &&
@@ -446,6 +451,9 @@ export default function RedaktionPost() {
     !!meetupCh && (editable || meetupCh.status === 'kopieren');
   const isAuthor = p.authorUsername === user.username;
   const failedChecks = view.checks.filter((c) => !c.ok).length;
+  // Results whose form vanished with the status change go to the decision card.
+  const formKeys = (keys: string[]) =>
+    keys.filter((k) => resultSlot(k, p.status) === 'form');
 
   return (
     <Shell user={user} wide>
@@ -462,7 +470,9 @@ export default function RedaktionPost() {
         {/* On a phone the decision comes first (people arrive from the card link). */}
         <aside
           aria-label="Freigabe und Status"
-          className="order-first grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 md:sticky md:top-20 md:order-last md:max-h-[calc(100vh-6rem)] md:overflow-y-auto md:pb-2"
+          // Sticky + scrollable on desktop: keyboard users must reach it too.
+          tabIndex={0}
+          className="order-first grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 md:sticky md:top-20 md:order-last md:max-h-[calc(100vh-6rem)] md:overflow-y-auto md:pb-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus rounded-3xl"
         >
           <Section
             id="entscheidung"
@@ -488,7 +498,7 @@ export default function RedaktionPost() {
                   name="reviewStamp"
                   value={p.reviewStamp ?? ''}
                 />
-                <Button
+                <PendingButton
                   type="submit"
                   variant="primary"
                   size="lg"
@@ -497,13 +507,13 @@ export default function RedaktionPost() {
                   isPending={busy('approve')}
                 >
                   Freigeben
-                </Button>
+                </PendingButton>
               </Form>
             )}
             {p.status === 'aenderung_gewuenscht' && (
               <Form method="post">
                 <input type="hidden" name="intent" value="resubmit" />
-                <Button
+                <PendingButton
                   type="submit"
                   variant="primary"
                   size="lg"
@@ -512,11 +522,11 @@ export default function RedaktionPost() {
                   isDisabled={nav.state !== 'idle'}
                 >
                   Erneut zur Freigabe (v{p.version + 1})
-                </Button>
+                </PendingButton>
               </Form>
             )}
             <ResultFor
-              keys={['approve', 'resubmit']}
+              keys={['approve', 'resubmit', ...decisionKeys(p.status)]}
               last={last}
               result={result}
             />
@@ -537,7 +547,7 @@ export default function RedaktionPost() {
                   aria-label="Kommentar"
                   className="w-full"
                 />
-                <Button
+                <PendingButton
                   type="submit"
                   variant="secondary"
                   fullWidth
@@ -545,9 +555,9 @@ export default function RedaktionPost() {
                   isDisabled={nav.state !== 'idle'}
                 >
                   Änderung anfragen
-                </Button>
+                </PendingButton>
                 <ResultFor
-                  keys={['request_change']}
+                  keys={formKeys(['request_change'])}
                   last={last}
                   result={result}
                 />
@@ -599,7 +609,7 @@ export default function RedaktionPost() {
                   aria-label="Rückfrage"
                   className="w-full"
                 />
-                <Button
+                <PendingButton
                   type="submit"
                   variant="outline"
                   fullWidth
@@ -607,7 +617,7 @@ export default function RedaktionPost() {
                   isDisabled={nav.state !== 'idle'}
                 >
                   Rückfrage ans Mitglied
-                </Button>
+                </PendingButton>
                 <ResultFor keys={['ask']} last={last} result={result} />
               </Form>
             </Section>
@@ -653,14 +663,14 @@ export default function RedaktionPost() {
                 editable && (
                   <Form method="post">
                     <input type="hidden" name="intent" value="retry_texts" />
-                    <Button
+                    <PendingButton
                       type="submit"
                       size="sm"
                       variant="outline"
                       isPending={busy('retry_texts')}
                     >
                       Erneut versuchen
-                    </Button>
+                    </PendingButton>
                   </Form>
                 )
               }
@@ -674,14 +684,14 @@ export default function RedaktionPost() {
               action={
                 <Form method="post">
                   <input type="hidden" name="intent" value="retry_texts" />
-                  <Button
+                  <PendingButton
                     type="submit"
                     size="sm"
                     variant="outline"
                     isPending={busy('retry_texts')}
                   >
                     Jetzt neu erstellen
-                  </Button>
+                  </PendingButton>
                 </Form>
               }
             >
@@ -901,13 +911,13 @@ export default function RedaktionPost() {
                         </select>
                       </label>
                       {editable && (
-                        <Button
+                        <PendingButton
                           type="submit"
                           variant="secondary"
                           isPending={busy('consent', String(ph.id), 'photoId')}
                         >
                           Speichern
-                        </Button>
+                        </PendingButton>
                       )}
                     </div>
                     <ResultFor
@@ -946,13 +956,13 @@ export default function RedaktionPost() {
                       </select>
                     </label>
                     {categoryEditable && (
-                      <Button
+                      <PendingButton
                         type="submit"
                         variant="secondary"
                         isPending={busy('meetup_category')}
                       >
                         Speichern
-                      </Button>
+                      </PendingButton>
                     )}
                   </div>
                   <ResultFor
@@ -991,13 +1001,13 @@ export default function RedaktionPost() {
                       />
                       Workshop (Kategorie „Workshops“)
                     </label>
-                    <Button
+                    <PendingButton
                       type="submit"
                       variant="secondary"
                       isPending={busy('facts')}
                     >
                       Speichern
-                    </Button>
+                    </PendingButton>
                   </div>
                   <ResultFor keys={['facts']} last={last} result={result} />
                 </Form>
@@ -1028,16 +1038,20 @@ export default function RedaktionPost() {
                 }
               >
                 <input type="hidden" name="intent" value="discard" />
-                <Button
+                <PendingButton
                   type="submit"
                   variant="danger"
                   isPending={busy('discard')}
                   isDisabled={nav.state !== 'idle'}
                 >
                   Verwerfen
-                </Button>
+                </PendingButton>
               </Form>
-              <ResultFor keys={['discard']} last={last} result={result} />
+              <ResultFor
+                keys={formKeys(['discard'])}
+                last={last}
+                result={result}
+              />
             </Section>
           )}
         </div>

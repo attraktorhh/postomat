@@ -6,7 +6,6 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { Button } from '@heroui/react';
 import { getRoomSettings, saveRoomSettings } from '@postomat/workflow';
 import { requireUser } from '../server/auth.server';
 import { getDeps } from '../server/deps.server';
@@ -18,6 +17,7 @@ import {
   Notice,
   PageHeader,
   Section,
+  PendingButton,
 } from '../components/ui';
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -148,9 +148,9 @@ export default function Raeume() {
               ))}
             </ul>
             <div>
-              <Button type="submit" variant="primary" isPending={saving}>
+              <PendingButton type="submit" variant="primary" isPending={saving}>
                 Speichern
-              </Button>
+              </PendingButton>
             </div>
             <ActionResultNotice result={result} />
           </Form>

@@ -7,7 +7,7 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { Button, TextArea } from '@heroui/react';
+import { TextArea } from '@heroui/react';
 import { conversations, eq } from '@postomat/db';
 import { DM } from '@postomat/templates';
 import { submitPost } from '@postomat/workflow';
@@ -19,7 +19,13 @@ import { loadPostView } from '../server/views.server';
 import { LoginNote, Shell } from '../components/shell';
 import { StageTape, StatusTape, Stepper } from '../components/status';
 import { ChannelPreviews } from '../components/previews';
-import { Notice, PageHeader, Quote, Section } from '../components/ui';
+import {
+  Notice,
+  PageHeader,
+  Quote,
+  Section,
+  PendingButton,
+} from '../components/ui';
 
 const SUBMITTED_NOTE =
   'Ist beim Medienteam 🙌 Wir melden uns im Chat, sobald es online ist.';
@@ -87,9 +93,10 @@ export default function Beitrag() {
         status={
           isTeam ? (
             <StatusTape status={p.status} version={p.version} />
-          ) : (
+          ) : p.status === 'sammeln' ? (
+            // Once submitted, the stepper below shows the stage – no second chip.
             <StageTape stage={p.stage} />
-          )
+          ) : undefined
         }
       >
         <LoginNote username={user.username} />
@@ -118,13 +125,13 @@ export default function Beitrag() {
               className="w-full"
             />
             <div>
-              <Button
+              <PendingButton
                 type="submit"
                 variant="primary"
                 isPending={nav.state === 'submitting'}
               >
                 Ans Medienteam schicken
-              </Button>
+              </PendingButton>
             </div>
             {result?.error && <Notice status="danger">{result.error}</Notice>}
           </Form>
