@@ -118,7 +118,9 @@ export default function Raeume() {
                   className="grid gap-2 rounded-xl border border-border p-3 text-body sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4"
                 >
                   <span className="min-w-0">
-                    <b>{r.name ?? r.alias ?? r.roomId}</b>
+                    <b className="[overflow-wrap:anywhere]">
+                      {r.name ?? r.alias ?? r.roomId}
+                    </b>
                     <span className="block text-meta text-muted [overflow-wrap:anywhere]">
                       {r.alias ?? r.roomId} · {r.memberCount} Mitglieder ·{' '}
                       {r.encrypted ? 'verschlüsselt' : 'unverschlüsselt'}

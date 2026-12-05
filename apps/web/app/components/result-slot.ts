@@ -8,14 +8,30 @@ import type { PostStatus } from '@postomat/core';
  */
 export type ResultSlot = 'form' | 'decision';
 
-const FORM_VISIBLE: Record<string, (s: PostStatus) => boolean> = {
-  request_change: (s) => s === 'zur_freigabe',
-  discard: (s) =>
-    s === 'sammeln' || s === 'zur_freigabe' || s === 'aenderung_gewuenscht',
-};
+/** Still open for changes: Rückfrage and Verwerfen are possible. */
+export const isOpen = (s: PostStatus) =>
+  s === 'sammeln' || s === 'zur_freigabe' || s === 'aenderung_gewuenscht';
+
+/**
+ * When each vanishing form is rendered. The route uses `formVisible` for the
+ * forms themselves, so this table is the single source for both.
+ */
+const FORM_VISIBLE = {
+  request_change: (s: PostStatus) => s === 'zur_freigabe',
+  ask: isOpen,
+  discard: isOpen,
+} satisfies Record<string, (s: PostStatus) => boolean>;
+
+export type VanishingForm = keyof typeof FORM_VISIBLE;
+
+export function formVisible(form: VanishingForm, status: PostStatus): boolean {
+  return FORM_VISIBLE[form](status);
+}
 
 export function resultSlot(actionKey: string, status: PostStatus): ResultSlot {
-  const visible = FORM_VISIBLE[actionKey];
+  const visible = (FORM_VISIBLE as Record<string, (s: PostStatus) => boolean>)[
+    actionKey
+  ];
   return !visible || visible(status) ? 'form' : 'decision';
 }
 

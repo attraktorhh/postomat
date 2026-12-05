@@ -49,7 +49,7 @@ export function Shell({
   const width = wide ? 'max-w-page-wide' : 'max-w-page';
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-border bg-surface">
         <div
           className={`mx-auto grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-2 md:flex ${width}`}
         >

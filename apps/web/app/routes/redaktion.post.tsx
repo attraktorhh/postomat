@@ -52,7 +52,12 @@ import {
 } from '../components/status';
 import { ChannelPreviews } from '../components/previews';
 import { bannerSrc } from '../urls';
-import { decisionKeys, resultSlot } from '../components/result-slot';
+import {
+  decisionKeys,
+  formVisible,
+  isOpen,
+  resultSlot,
+} from '../components/result-slot';
 import {
   ActionResultNotice,
   Notice,
@@ -441,9 +446,7 @@ export default function RedaktionPost() {
   });
   const editable = isEditable(p.status);
   const approvedPhase = p.status === 'geplant' || p.status === 'online';
-  const open = ['sammeln', 'zur_freigabe', 'aenderung_gewuenscht'].includes(
-    p.status,
-  );
+  const open = isOpen(p.status);
   const active = view.channels.filter((c) => c.mode !== 'off');
   // The category can change until the Meetup event is linked or skipped.
   const meetupCh = active.find((c) => c.channel === 'meetup');
@@ -530,7 +533,7 @@ export default function RedaktionPost() {
               last={last}
               result={result}
             />
-            {p.status === 'zur_freigabe' && (
+            {formVisible('request_change', p.status) && (
               <Form
                 method="post"
                 className="grid gap-2 border-t border-border pt-3"
@@ -544,7 +547,6 @@ export default function RedaktionPost() {
                   name="comment"
                   rows={2}
                   placeholder="Was soll sich ändern? (optional)"
-                  aria-label="Kommentar"
                   className="w-full"
                 />
                 <PendingButton
@@ -591,7 +593,7 @@ export default function RedaktionPost() {
             </div>
           </Section>
 
-          {open && (
+          {formVisible('ask', p.status) && (
             <Section
               id="rueckfrage"
               title="Rückfrage ans Mitglied"
@@ -618,7 +620,11 @@ export default function RedaktionPost() {
                 >
                   Rückfrage ans Mitglied
                 </PendingButton>
-                <ResultFor keys={['ask']} last={last} result={result} />
+                <ResultFor
+                  keys={formKeys(['ask'])}
+                  last={last}
+                  result={result}
+                />
               </Form>
             </Section>
           )}
@@ -714,24 +720,28 @@ export default function RedaktionPost() {
               </ul>
               <Form method="post" className="flex flex-wrap gap-2">
                 <input type="hidden" name="intent" value="suggestion" />
-                <Button
+                <PendingButton
                   type="submit"
                   size="sm"
-                  variant="secondary"
+                  variant="primary"
                   name="apply"
                   value="yes"
+                  isPending={busy('suggestion', 'yes', 'apply')}
+                  isDisabled={nav.state !== 'idle'}
                 >
                   Übernehmen
-                </Button>
-                <Button
+                </PendingButton>
+                <PendingButton
                   type="submit"
                   size="sm"
                   variant="tertiary"
                   name="apply"
                   value="no"
+                  isPending={busy('suggestion', 'no', 'apply')}
+                  isDisabled={nav.state !== 'idle'}
                 >
                   Verwerfen
-                </Button>
+                </PendingButton>
               </Form>
             </Section>
           )}
@@ -1023,7 +1033,7 @@ export default function RedaktionPost() {
             <ChannelPreviews view={view} />
           </Section>
 
-          {open && (
+          {formVisible('discard', p.status) && (
             <Section
               id="gefahr"
               title="Gefahrenzone"

@@ -175,7 +175,7 @@ export function ModeTape({ mode }: { mode: string }) {
   );
 }
 
-/** One check line: ✓ or ! plus label, coloured by severity. */
+/** One check line: ✓, ⛔ (blocks Freigabe) or ! (hint) plus label, coloured by severity. */
 export function CheckItem({
   check,
 }: {
@@ -185,10 +185,16 @@ export function CheckItem({
   return (
     <li className={`flex gap-2 ${check.ok ? '' : STATUS_TEXT[color]}`}>
       <span aria-hidden className={check.ok ? 'text-success-text' : ''}>
-        {check.ok ? '✓' : '!'}
+        {check.ok ? '✓' : check.level === 'block' ? '⛔' : '!'}
       </span>
       <span>
-        <span className="sr-only">{check.ok ? 'OK: ' : 'Offen: '}</span>
+        <span className="sr-only">
+          {check.ok
+            ? 'OK: '
+            : check.level === 'block'
+              ? 'Blockiert: '
+              : 'Hinweis: '}
+        </span>
         {check.label}
       </span>
     </li>

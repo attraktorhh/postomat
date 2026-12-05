@@ -81,7 +81,12 @@ export default function Redaktion() {
                         size="sm"
                       />
                     </span>
-                    <span className="text-meta text-muted">{i.meta}</span>
+                    <span className="text-meta text-muted">
+                      {i.meta}
+                      {i.version > 1 && g.status !== 'zur_freigabe'
+                        ? ` · v${i.version}`
+                        : ''}
+                    </span>
                   </Link>
                 </li>
               ))}

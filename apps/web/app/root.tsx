@@ -92,12 +92,15 @@ export function ErrorBoundary() {
                     : 'Da ist etwas schiefgegangen.'}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Link
-              to="/"
-              className="button button--primary inline-flex items-center"
-            >
-              Zur Startseite
-            </Link>
+            {/* Without any Postomat group "/" throws the same 403 again. */}
+            {!(forbidden && !reason) && (
+              <Link
+                to="/"
+                className="button button--primary inline-flex items-center"
+              >
+                Zur Startseite
+              </Link>
+            )}
             <LogoutButton />
           </div>
         </section>

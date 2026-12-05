@@ -214,7 +214,7 @@ export interface CardInput {
   editUrl: string;
 }
 
-/** Status part of the card header; the header already carries "vN". */
+/** Status label of the card's status line (the line also carries "vN"). */
 export function cardStatusLabel(
   input: Pick<CardInput, 'status' | 'approvedBy'>,
 ): string {
