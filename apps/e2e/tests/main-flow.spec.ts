@@ -93,7 +93,7 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     expect(summary[1]).toContain('http://postomat.test/b/1');
     expect(summary[2]).toMatch(/banner-1\.png/);
     expect(summary[3]).toBe(
-      'Antworte „abschicken“ oder ergänze im Browser eine Notiz.',
+      'Antworte „abschicken“ oder ergänze im Browser eine Notiz fürs Medienteam.',
     );
     const [updated] = await h.db.db
       .select()
@@ -104,7 +104,7 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
 
   it('submits via "abschicken" and posts one card', async () => {
     expect(await h.dm(LENA, 'abschicken')).toEqual([
-      'Ist beim Medienteam 🙌 Ich melde mich, sobald es online ist.',
+      'Ist beim Medienteam 🙌 Fragen, Änderungswünsche und die Links bekommst du hier von mir.',
     ]);
     const cards = h.matrix
       .messages(ROOMS.medienteam)
@@ -120,9 +120,9 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     expect(h.card(cardId)).toContain(
       [
         'Kanäle:',
-        '• Website + Wiki: sofort automatisch',
-        '• Meetup: Kopierhilfe',
-        '• Instagram + Facebook: Kopiervorlage',
+        '• Website + Wiki: Postomat veröffentlicht bei Freigabe',
+        '• Meetup: selbst anlegen (Kopierhilfe)',
+        '• Instagram + Facebook: selbst posten (Kopiervorlage)',
       ].join('\n'),
     );
     // banner in the card's thread
@@ -150,6 +150,14 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
       'Bitte noch erwähnen, dass Lötstationen da sind',
     );
     expect(h.card(cardId)).toContain('Änderung gewünscht');
+    // the reply is already in the thread: the note does not repeat it
+    expect(h.matrix.messages(ROOMS.medienteam, cardId).at(-1)?.body).toBe(
+      '✏️ Änderung gewünscht von @kai. @lena ist per DM informiert. Im Browser ändern und „Erneut zur Freigabe“ klicken.',
+    );
+    // the author learns what the team wants, and that there is nothing to do
+    expect(h.matrix.messages(ROOMS.dmLena).at(-1)?.body).toBe(
+      '✏️ @kai aus dem Medienteam möchte an „Lötkurs für Anfänger“ noch etwas ändern: „Bitte noch erwähnen, dass Lötstationen da sind“\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.',
+    );
     await h.react(MIRA, cardId, '👍🏽');
     expect(h.matrix.messages(ROOMS.medienteam, cardId).at(-1)?.body).toBe(
       'Bitte erst die neue Version zur Freigabe stellen.',

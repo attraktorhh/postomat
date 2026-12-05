@@ -255,11 +255,17 @@ describe('#medienteam card layout', () => {
   });
 
   it('shows the action footer for the state', () => {
+    // who is affected: the public (auto channels) and @author (by DM)
     expect(card().body).toContain(
-      '👍 = freigeben · Antwort im Thread = Änderung wünschen\n➡️ Im Browser bearbeiten: http://x/r/1',
+      '👍 = freigeben (Website und Wiki gehen sofort online) · ✏️ oder Antwort im Thread = zurück in Bearbeitung – die Antwort geht per DM an @lena\n➡️ Im Browser bearbeiten: http://x/r/1',
     );
+    expect(
+      card({
+        channels: [{ channel: 'instagram', mode: 'copy', status: 'entwurf' }],
+      }).body,
+    ).toContain('👍 = freigeben · ✏️');
     expect(card({ status: 'aenderung_gewuenscht' }).body).toContain(
-      'Erneut zur Freigabe',
+      'Jemand aus dem Medienteam ändert den Beitrag im Browser und klickt „Erneut zur Freigabe“. @lena ist informiert. Antworten im Thread bleiben intern.',
     );
     for (const status of ['geplant', 'online', 'verworfen'] as const) {
       const c = card({ status });
@@ -275,13 +281,13 @@ describe('#medienteam card layout', () => {
     expect(c.body).toContain(
       [
         'Kanäle:',
-        '• Website + Wiki: sofort automatisch',
-        '• Meetup: Kopierhilfe',
-        '• Instagram + Facebook: Kopiervorlage',
+        '• Website + Wiki: Postomat veröffentlicht bei Freigabe',
+        '• Meetup: selbst anlegen (Kopierhilfe)',
+        '• Instagram + Facebook: selbst posten (Kopiervorlage)',
       ].join('\n'),
     );
     expect(c.html).toContain(
-      '<p><b>Kanäle</b></p><ul><li>Website + Wiki: sofort automatisch</li><li>Meetup: Kopierhilfe</li><li>Instagram + Facebook: Kopiervorlage</li></ul>',
+      '<p><b>Kanäle</b></p><ul><li>Website + Wiki: Postomat veröffentlicht bei Freigabe</li><li>Meetup: selbst anlegen (Kopierhilfe)</li><li>Instagram + Facebook: selbst posten (Kopiervorlage)</li></ul>',
     );
   });
 
@@ -320,7 +326,7 @@ describe('#medienteam card layout', () => {
       '<li>Website: Online – <a href="https://w/1">https://w/1</a></li><li>⚠️ Wiki: Fehler</li>',
     );
     expect(c.body).not.toContain('Facebook');
-    expect(c.body).not.toContain('sofort automatisch');
+    expect(c.body).not.toContain('bei Freigabe');
   });
 
   it('collapses passing checks into one line', () => {
@@ -398,5 +404,58 @@ describe('dmSummary', () => {
     });
     expect(msg.body.split('Eine Uhr mit Röhren.').length - 1).toBe(1);
     expect(msg.body).toContain('Nixie-Uhr\nProjekt\n');
+  });
+});
+
+describe('who is told what (change request, discard)', () => {
+  it('DMs the author about a change request without asking for a reply', async () => {
+    const { DM } = await import('../src/messages.ts');
+    expect(DM.changeRequested('Lötkurs', 'kai', 'Uhrzeit prüfen')).toBe(
+      '✏️ @kai aus dem Medienteam möchte an „Lötkurs“ noch etwas ändern: „Uhrzeit prüfen“\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.',
+    );
+    expect(DM.changeRequested('Lötkurs', 'kai')).toContain('ändern.\n');
+    expect(DM.changeRequested('Lötkurs', 'kai')).not.toMatch(/antworte/i);
+  });
+
+  it('DMs the author about a discard and names whom to ask', async () => {
+    const { DM } = await import('../src/messages.ts');
+    expect(DM.discarded('Lötkurs', 'kai')).toBe(
+      'Das Medienteam (@kai) hat „Lötkurs“ nicht veröffentlicht. Bei Fragen schreib @kai in Matrix an.',
+    );
+  });
+
+  it('thread note says the author was told, and repeats a comment only when given', async () => {
+    const { THREAD } = await import('../src/messages.ts');
+    expect(THREAD.changeRequested('kai', 'lena', 'Uhrzeit prüfen')).toBe(
+      '✏️ Änderung gewünscht von @kai: „Uhrzeit prüfen“. @lena ist per DM informiert. Im Browser ändern und „Erneut zur Freigabe“ klicken.',
+    );
+    expect(THREAD.changeRequested('kai', 'lena')).toBe(
+      '✏️ Änderung gewünscht von @kai. @lena ist per DM informiert. Im Browser ändern und „Erneut zur Freigabe“ klicken.',
+    );
+    // the author asked themselves: nobody was DMed
+    expect(THREAD.changeRequested('lena', 'lena')).not.toContain('per DM');
+  });
+
+  it('tells the member a question answer goes to the Medienteam', async () => {
+    const { dmRueckfrage } = await import('../src/messages.ts');
+    expect(dmRueckfrage('Lötkurs', 'Bis wann?', 'kai')).toMatch(
+      /Antworte einfach hier – deine Antwort geht ans Medienteam\.$/,
+    );
+  });
+
+  it('escapes the author name in the card footer HTML', () => {
+    const c = renderCard({
+      title: 'x',
+      authorUsername: '<b>evil</b>',
+      version: 1,
+      status: 'zur_freigabe',
+      type: 'event',
+      facts: { title: 'x' },
+      channels: [],
+      checks: [],
+      editUrl: 'http://x/r/1',
+    });
+    expect(c.html).not.toContain('<b>evil</b>');
+    expect(c.html).toContain('&lt;b&gt;evil&lt;/b&gt;');
   });
 });

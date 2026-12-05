@@ -50,7 +50,8 @@ export const DM = {
     'So funktioniert’s: Erzähl mir in einem Satz, was du vorhast (Event) oder gebaut hast (Projekt). Ich frage nach, was fehlt, und schicke es ans Medienteam.\n\n' +
     'Du musst keine Befehle tippen, schreib einfach, was du willst. Zum Beispiel:\n• „neu“ – neuen Beitrag starten\n• „status“ – deine Beiträge\n• „abbrechen“ – aktuellen Entwurf verwerfen\n• „abschicken“ – Entwurf ans Medienteam schicken\n• „hilfe“ – diese Hilfe\n\n' +
     'Fotos schickst du einfach hier rein. Texte ändern: schreib z. B. „mach den Text kürzer“.',
-  submitted: 'Ist beim Medienteam 🙌 Ich melde mich, sobald es online ist.',
+  submitted:
+    'Ist beim Medienteam 🙌 Fragen, Änderungswünsche und die Links bekommst du hier von mir.',
   cancelled:
     'Okay, den Entwurf habe ich verworfen. Schreib einfach, wenn du etwas Neues hast.',
   nothingToCancel: 'Du hast gerade keinen offenen Entwurf.',
@@ -65,7 +66,8 @@ export const DM = {
     'Das Foto konnte ich gerade nicht speichern. Versuch es bitte gleich noch einmal.',
   photoTooLarge:
     'Das Foto ist mir zu groß (über 25 MB). Schick es bitte etwas kleiner, zum Beispiel als normales Handyfoto.',
-  rueckfrageAck: 'Danke, ich gebe das ans Medienteam weiter.',
+  rueckfrageAck:
+    'Danke, deine Antwort steht jetzt beim Medienteam (im Thread der Karte).',
   /** Any AI failure (timeout, HTTP error, schema mismatch): nothing changed. */
   aiUnavailable:
     'Ich kann deine Nachricht gerade nicht verarbeiten. Bitte versuch es in ein paar Minuten noch mal.',
@@ -80,7 +82,18 @@ export const DM = {
     `Du hast schon einen Entwurf „${title}“. Verwerfen und neu anfangen? (ja/nein)`,
   keepGoing: 'Okay, dann machen wir weiter.',
   textsUpdated:
-    'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz.',
+    'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz fürs Medienteam.',
+  /**
+   * The Medienteam stopped the approval (✏️, thread reply or web). Information
+   * only: replies in the DM do not reach the team, so it asks for none.
+   */
+  changeRequested: (title: string, by: string, comment?: string) =>
+    `✏️ @${by} aus dem Medienteam möchte an „${title}“ noch etwas ändern${
+      comment ? `: „${comment}“` : '.'
+    }\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.`,
+  /** The Medienteam discarded the post (not the author themselves). */
+  discarded: (title: string, by: string) =>
+    `Das Medienteam (@${by}) hat „${title}“ nicht veröffentlicht. Bei Fragen schreib @${by} in Matrix an.`,
   noPosts: 'Du hast noch keine Beiträge. Erzähl einfach, was du vorhast!',
   alreadySubmitted: 'Der Beitrag ist schon beim Medienteam.',
 } as const;
@@ -125,7 +138,7 @@ export function dmSummary(input: {
 }
 
 export const DM_SUBMIT_HINT =
-  'Antworte „abschicken“ oder ergänze im Browser eine Notiz.';
+  'Antworte „abschicken“ oder ergänze im Browser eine Notiz fürs Medienteam.';
 
 /**
  * DM after approval and the auto channels. Says "online" only when at least
@@ -155,7 +168,7 @@ export function dmRueckfrage(
   question: string,
   from: string,
 ): string {
-  return `Frage vom Medienteam (@${from}) zu „${title}“:\n${question}\n\nAntworte einfach hier.`;
+  return `Frage vom Medienteam (@${from}) zu „${title}“:\n${question}\n\nAntworte einfach hier – deine Antwort geht ans Medienteam.`;
 }
 
 export function dmStatus(
@@ -251,17 +264,19 @@ export function channelChips(channels: CardChannel[]): string[] {
   const names = (cs: CardChannel[]) =>
     cs.map((c) => CHANNEL_NAMES[c.channel]).join(' + ');
   const auto = active.filter((c) => c.mode === 'auto');
-  if (auto.length) chips.push(`${names(auto)}: sofort automatisch`);
+  if (auto.length)
+    chips.push(`${names(auto)}: Postomat veröffentlicht bei Freigabe`);
   const copy = active.filter((c) => c.mode === 'copy');
   const helper = copy.filter(
     (c) => c.channel !== 'instagram' && c.channel !== 'facebook',
   );
   for (const c of helper)
-    chips.push(`${CHANNEL_NAMES[c.channel]}: Kopierhilfe`);
+    chips.push(`${CHANNEL_NAMES[c.channel]}: selbst anlegen (Kopierhilfe)`);
   const social = copy.filter(
     (c) => c.channel === 'instagram' || c.channel === 'facebook',
   );
-  if (social.length) chips.push(`${names(social)}: Kopiervorlage`);
+  if (social.length)
+    chips.push(`${names(social)}: selbst posten (Kopiervorlage)`);
   return chips;
 }
 
@@ -313,7 +328,7 @@ export function renderCard(input: CardInput): MatrixText {
         url: undefined as string | undefined,
       }));
   const checks = checksSummary(input.checks);
-  const footer = cardFooter(input.status);
+  const footer = cardFooter(input);
   const note = input.note
     ? `Notiz von @${input.authorUsername}: „${input.note}“`
     : '';
@@ -375,17 +390,37 @@ export function renderCard(input: CardInput): MatrixText {
   return { body, html };
 }
 
-/** Card footer: what the Medienteam can do in the current state. */
-function cardFooter(status: PostStatus): { text: string; link: string } {
-  switch (status) {
-    case 'zur_freigabe':
+/** "Website und Wiki": names joined for running text. */
+function joinNames(names: string[]): string {
+  return names.length <= 1
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} und ${names.at(-1)}`;
+}
+
+/**
+ * Card footer: what the Medienteam can do in the current state, and who is
+ * affected (the public for auto channels, @author by DM for change requests).
+ */
+function cardFooter(
+  input: Pick<CardInput, 'status' | 'authorUsername' | 'channels'>,
+): { text: string; link: string } {
+  const author = `@${input.authorUsername}`;
+  switch (input.status) {
+    case 'zur_freigabe': {
+      const auto = input.channels
+        .filter((c) => c.mode === 'auto')
+        .map((c) => CHANNEL_NAMES[c.channel]);
+      const approve = auto.length
+        ? `👍 = freigeben (${joinNames(auto)} ${auto.length > 1 ? 'gehen' : 'geht'} sofort online)`
+        : '👍 = freigeben';
       return {
-        text: '👍 = freigeben · Antwort im Thread = Änderung wünschen',
+        text: `${approve} · ✏️ oder Antwort im Thread = zurück in Bearbeitung – die Antwort geht per DM an ${author}`,
         link: 'Im Browser bearbeiten',
       };
+    }
     case 'aenderung_gewuenscht':
       return {
-        text: 'Im Browser ändern und „Erneut zur Freigabe“ klicken',
+        text: `Jemand aus dem Medienteam ändert den Beitrag im Browser und klickt „Erneut zur Freigabe“. ${author} ist informiert. Antworten im Thread bleiben intern.`,
         link: 'Im Browser bearbeiten',
       };
     default:
@@ -398,8 +433,14 @@ export const THREAD = {
   outdated: 'Bitte erst die neue Version zur Freigabe stellen.',
   blocked: (reasons: string[]) =>
     `Freigabe nicht möglich: ${reasons.join(' · ')}`,
-  changeRequested: (who: string) =>
-    `Änderung gewünscht von @${who}. Im Browser bearbeiten und „Erneut zur Freigabe“ klicken.`,
+  /**
+   * Thread note when a change was requested. `comment` is left out when the
+   * request itself was a thread reply (it is already in the thread).
+   */
+  changeRequested: (who: string, author: string, comment?: string) =>
+    `✏️ Änderung gewünscht von @${who}${comment ? `: „${comment}“` : ''}. ${
+      who === author ? '' : `@${author} ist per DM informiert. `
+    }Im Browser ändern und „Erneut zur Freigabe“ klicken.`,
   newVersion: (v: number) => `Neue Version v${v} zur Freigabe.`,
   meetupQuestion: (
     title: string,

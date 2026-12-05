@@ -162,7 +162,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
         return { error: 'Der Beitrag kann gerade nicht freigegeben werden.' };
       }
       case 'request_change':
-        await requestChange(deps, id, user.username, a.comment);
+        await requestChange(deps, id, user.username, a.comment, {
+          via: 'web',
+        });
         return { ok: 'Änderung angefragt.' };
       case 'resubmit':
         await resubmit(deps, id, user.username);

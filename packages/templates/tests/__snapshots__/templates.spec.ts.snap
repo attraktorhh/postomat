@@ -6,16 +6,16 @@ exports[`Matrix messages > renders the card 1`] = `
 📅 Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €
 IG: „Lust auf „Lötkurs für Anfänger“? 🔥“
 Kanäle:
-• Website + Wiki: sofort automatisch
-• Meetup: Kopierhilfe
-• Instagram + Facebook: Kopiervorlage
+• Website + Wiki: Postomat veröffentlicht bei Freigabe
+• Meetup: selbst anlegen (Kopierhilfe)
+• Instagram + Facebook: selbst posten (Kopiervorlage)
 💬 Notiz von @lena: „Lötstationen sind da, niemand muss etwas mitbringen.“
 ✅ Alle 5 Prüfungen ok
-👍 = freigeben · Antwort im Thread = Änderung wünschen
+👍 = freigeben (Website und Wiki gehen sofort online) · ✏️ oder Antwort im Thread = zurück in Bearbeitung – die Antwort geht per DM an @lena
 ➡️ Im Browser bearbeiten: http://localhost:3000/redaktion/1"
 `;
 
-exports[`Matrix messages > renders the card 2`] = `"<h4>🎉 Lötkurs für Anfänger</h4><p>🟡 <b>Zur Freigabe</b> · v1 · von @lena</p><p>📅 Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €</p><blockquote><i>IG:</i> „Lust auf „Lötkurs für Anfänger“? 🔥“</blockquote><p><b>Kanäle</b></p><ul><li>Website + Wiki: sofort automatisch</li><li>Meetup: Kopierhilfe</li><li>Instagram + Facebook: Kopiervorlage</li></ul><blockquote>💬 <b>Notiz von @lena:</b> „Lötstationen sind da, niemand muss etwas mitbringen.“</blockquote><p>✅ Alle 5 Prüfungen ok</p><p>👍 = freigeben · Antwort im Thread = Änderung wünschen<br>➡️ <a href="http://localhost:3000/redaktion/1">Im Browser bearbeiten</a></p>"`;
+exports[`Matrix messages > renders the card 2`] = `"<h4>🎉 Lötkurs für Anfänger</h4><p>🟡 <b>Zur Freigabe</b> · v1 · von @lena</p><p>📅 Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €</p><blockquote><i>IG:</i> „Lust auf „Lötkurs für Anfänger“? 🔥“</blockquote><p><b>Kanäle</b></p><ul><li>Website + Wiki: Postomat veröffentlicht bei Freigabe</li><li>Meetup: selbst anlegen (Kopierhilfe)</li><li>Instagram + Facebook: selbst posten (Kopiervorlage)</li></ul><blockquote>💬 <b>Notiz von @lena:</b> „Lötstationen sind da, niemand muss etwas mitbringen.“</blockquote><p>✅ Alle 5 Prüfungen ok</p><p>👍 = freigeben (Website und Wiki gehen sofort online) · ✏️ oder Antwort im Thread = zurück in Bearbeitung – die Antwort geht per DM an @lena<br>➡️ <a href="http://localhost:3000/redaktion/1">Im Browser bearbeiten</a></p>"`;
 
 exports[`channel texts: AI body in the template frame > event drafts (DE + EN) per channel 1`] = `
 {

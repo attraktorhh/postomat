@@ -86,7 +86,7 @@ describe('DM states', () => {
     expect(await h.dm(LENA, 'Ab 12 Jahren')).toEqual([AI_DOWN]);
     expect((await conv()).questionPostId).toBe(1);
     expect(await h.dm(LENA, 'Ab 12 Jahren')).toEqual([
-      'Danke, ich gebe das ans Medienteam weiter.',
+      'Danke, deine Antwort steht jetzt beim Medienteam (im Thread der Karte).',
     ]);
     const log = await h.db.db.select().from(history);
     expect(log.map((e) => e.message)).toContain('Antwort: „Ab 12 Jahren“');
@@ -141,7 +141,7 @@ describe('DM states', () => {
     expect((await post()).status).toBe('sammeln');
     // "ja" to the summary is "abschicken"
     expect(await h.dm(LENA, 'ja')).toEqual([
-      'Ist beim Medienteam 🙌 Ich melde mich, sobald es online ist.',
+      'Ist beim Medienteam 🙌 Fragen, Änderungswünsche und die Links bekommst du hier von mir.',
     ]);
     expect((await post()).status).toBe('zur_freigabe');
   });

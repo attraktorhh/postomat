@@ -147,7 +147,15 @@ describe('channel texts and approval', () => {
     await discardPost(h.deps, 1, 'kai');
     const dms = h.matrix.messages(ROOMS.dmLena).length;
     await h.queue.drain();
-    expect(h.matrix.messages(ROOMS.dmLena)).toHaveLength(dms);
+    // only the discard notice, no "Texte konnten nicht erstellt werden"
+    expect(
+      h.matrix
+        .messages(ROOMS.dmLena)
+        .slice(dms)
+        .map((m) => m.body),
+    ).toEqual([
+      'Das Medienteam (@kai) hat „Lötkurs für Anfänger“ nicht veröffentlicht. Bei Fragen schreib @kai in Matrix an.',
+    ]);
     expect((await post1(h)).textsError).toBeNull();
   });
 
