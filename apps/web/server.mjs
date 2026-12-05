@@ -73,8 +73,18 @@ async function main() {
   const server = app.listen(port, host, () => {
     console.log(`[postomat-web] listening on http://${host}:${port}`);
   });
+  // Stop accepting requests, let running ones finish, then exit. Idle
+  // keep-alive connections (Traefik) and the DB pool would otherwise keep the
+  // process alive until Docker kills it.
   for (const signal of ['SIGTERM', 'SIGINT']) {
-    process.once(signal, () => server.close(console.error));
+    process.once(signal, () => {
+      server.close((err) => {
+        if (err) console.error(err);
+        process.exit(err ? 1 : 0);
+      });
+      server.closeIdleConnections();
+      setTimeout(() => process.exit(0), 8000).unref();
+    });
   }
 }
 
