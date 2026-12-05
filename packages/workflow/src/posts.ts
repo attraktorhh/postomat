@@ -153,7 +153,16 @@ export async function generateTexts(
       const status = old && old.mode === mode ? old.status : defaultStatus;
       await tx
         .insert(channelPosts)
-        .values({ postId, channel, mode, status: defaultStatus, ...d })
+        // updatedAt from the app clock like textsGeneratedAt below: the DB
+        // default (DB clock) can run ahead and mark fresh rows as hand-edited.
+        .values({
+          postId,
+          channel,
+          mode,
+          status: defaultStatus,
+          ...d,
+          updatedAt: new Date(),
+        })
         .onConflictDoUpdate({
           target: [channelPosts.postId, channelPosts.channel],
           set: {
@@ -512,11 +521,11 @@ export async function discardPost(
     // a discarded post.
     await tx
       .update(conversations)
-      .set({ postId: null, state: null, updatedAt: deps.now() })
+      .set({ postId: null, state: null, updatedAt: new Date() })
       .where(eq(conversations.postId, postId));
     await tx
       .update(conversations)
-      .set({ questionPostId: null, updatedAt: deps.now() })
+      .set({ questionPostId: null, updatedAt: new Date() })
       .where(eq(conversations.questionPostId, postId));
     return p;
   });
