@@ -545,7 +545,7 @@ export class BotService {
             localpart(sender),
             suggested,
           );
-          await this.say(roomId, DM.rueckfrageAck);
+          await this.say(roomId, DM.rueckfrageAck(!!question.cardEventId));
           return;
         }
         break;

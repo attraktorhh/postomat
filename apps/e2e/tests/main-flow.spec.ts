@@ -144,20 +144,34 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
   });
 
   it('a thread reply requests a change; resubmit makes v2', async () => {
+    const dmsBefore = h.matrix.messages(ROOMS.dmLena).length;
     await h.threadReply(
       KAI,
       cardId,
       'Bitte noch erwähnen, dass Lötstationen da sind',
     );
     expect(h.card(cardId)).toContain('Änderung gewünscht');
-    // the reply is already in the thread: the note does not repeat it
-    expect(h.matrix.messages(ROOMS.medienteam, cardId).at(-1)?.body).toBe(
+    // A second reply while 🟠 is only a comment: no new note, no new DM.
+    await h.threadReply(MIRA, cardId, 'Und die Uhrzeit prüfen');
+    await h.queue.drain();
+    // the reply is already in the thread: exactly one note, not repeating it
+    expect(
+      h.matrix
+        .messages(ROOMS.medienteam, cardId)
+        .map((m) => m.body)
+        .filter((b) => b.startsWith('✏️')),
+    ).toEqual([
       '✏️ Änderung gewünscht von @kai. @lena ist per DM informiert. Im Browser ändern und „Erneut zur Freigabe“ klicken.',
-    );
+    ]);
     // the author learns what the team wants, and that there is nothing to do
-    expect(h.matrix.messages(ROOMS.dmLena).at(-1)?.body).toBe(
+    expect(
+      h.matrix
+        .messages(ROOMS.dmLena)
+        .slice(dmsBefore)
+        .map((m) => m.body),
+    ).toEqual([
       '✏️ @kai aus dem Medienteam möchte an „Lötkurs für Anfänger“ noch etwas ändern: „Bitte noch erwähnen, dass Lötstationen da sind“\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.',
-    );
+    ]);
     await h.react(MIRA, cardId, '👍🏽');
     expect(h.matrix.messages(ROOMS.medienteam, cardId).at(-1)?.body).toBe(
       'Bitte erst die neue Version zur Freigabe stellen.',

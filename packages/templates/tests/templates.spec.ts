@@ -415,6 +415,15 @@ describe('who is told what (change request, discard)', () => {
     );
     expect(DM.changeRequested('Lötkurs', 'kai')).toContain('ändern.\n');
     expect(DM.changeRequested('Lötkurs', 'kai')).not.toMatch(/antworte/i);
+    // Untitled draft: no quoted placeholder title.
+    expect(DM.changeRequested(undefined, 'kai')).toContain(
+      'möchte an deinem Beitrag noch etwas ändern.',
+    );
+    expect(DM.discarded(undefined, 'kai')).toContain(
+      'hat deinen Beitrag nicht veröffentlicht.',
+    );
+    expect(DM.rueckfrageAck(true)).toContain('(im Thread der Karte)');
+    expect(DM.rueckfrageAck(false)).not.toContain('Thread');
   });
 
   it('DMs the author about a discard and names whom to ask', async () => {

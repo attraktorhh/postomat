@@ -66,8 +66,9 @@ export const DM = {
     'Das Foto konnte ich gerade nicht speichern. Versuch es bitte gleich noch einmal.',
   photoTooLarge:
     'Das Foto ist mir zu groß (über 25 MB). Schick es bitte etwas kleiner, zum Beispiel als normales Handyfoto.',
-  rueckfrageAck:
-    'Danke, deine Antwort steht jetzt beim Medienteam (im Thread der Karte).',
+  /** `inThread`: the post has a card, so the answer is also in its thread. */
+  rueckfrageAck: (inThread: boolean) =>
+    `Danke, deine Antwort steht jetzt beim Medienteam${inThread ? ' (im Thread der Karte)' : ''}.`,
   /** Any AI failure (timeout, HTTP error, schema mismatch): nothing changed. */
   aiUnavailable:
     'Ich kann deine Nachricht gerade nicht verarbeiten. Bitte versuch es in ein paar Minuten noch mal.',
@@ -87,13 +88,13 @@ export const DM = {
    * The Medienteam stopped the approval (✏️, thread reply or web). Information
    * only: replies in the DM do not reach the team, so it asks for none.
    */
-  changeRequested: (title: string, by: string, comment?: string) =>
-    `✏️ @${by} aus dem Medienteam möchte an „${title}“ noch etwas ändern${
+  changeRequested: (title: string | undefined, by: string, comment?: string) =>
+    `✏️ @${by} aus dem Medienteam möchte an ${title ? `„${title}“` : 'deinem Beitrag'} noch etwas ändern${
       comment ? `: „${comment}“` : '.'
     }\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.`,
   /** The Medienteam discarded the post (not the author themselves). */
-  discarded: (title: string, by: string) =>
-    `Das Medienteam (@${by}) hat „${title}“ nicht veröffentlicht. Bei Fragen schreib @${by} in Matrix an.`,
+  discarded: (title: string | undefined, by: string) =>
+    `Das Medienteam (@${by}) hat ${title ? `„${title}“` : 'deinen Beitrag'} nicht veröffentlicht. Bei Fragen schreib @${by} in Matrix an.`,
   noPosts: 'Du hast noch keine Beiträge. Erzähl einfach, was du vorhast!',
   alreadySubmitted: 'Der Beitrag ist schon beim Medienteam.',
 } as const;

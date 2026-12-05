@@ -470,11 +470,7 @@ export async function requestChange(
   if (actor !== post.authorUsername)
     await deps.queue.send('bot.dm', {
       matrixUserId: post.authorMatrixId,
-      text: DM.changeRequested(
-        post.facts.title ?? 'deinen Beitrag',
-        actor,
-        comment,
-      ),
+      text: DM.changeRequested(post.facts.title || undefined, actor, comment),
     });
   return true;
 }
@@ -533,7 +529,7 @@ export async function discardPost(
   if (actor !== p.authorUsername)
     await deps.queue.send('bot.dm', {
       matrixUserId: p.authorMatrixId,
-      text: DM.discarded(p.facts.title ?? 'deinen Beitrag', actor),
+      text: DM.discarded(p.facts.title || undefined, actor),
     });
 }
 
