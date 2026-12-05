@@ -120,6 +120,19 @@ summary:focus-visible,
   }
 }
 
+/* Full-width buttons with long labels („Frage an @… senden“): wrap the text
+ * instead of HeroUI's nowrap + fixed height, which spills out of the button. */
+.button.pm-wrap {
+  white-space: normal;
+  height: auto;
+  min-height: 2.5rem;
+  padding-block: 0.5rem;
+  text-align: center;
+}
+.button--lg.pm-wrap {
+  min-height: 3rem;
+}
+
 .pm-eyebrow {
   font-size: 0.75rem;
   line-height: 1rem;

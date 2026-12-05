@@ -146,7 +146,9 @@ export default function Beitrag() {
         description={
           p.status === 'geplant' || p.status === 'online'
             ? 'So erscheint der Beitrag in den Kanälen.'
-            : 'So würde der Beitrag in den Kanälen aussehen (noch nicht veröffentlicht).'
+            : p.status === 'verworfen'
+              ? 'So hätte der Beitrag ausgesehen – er wird nicht veröffentlicht (verworfen).'
+              : 'So würde der Beitrag in den Kanälen aussehen (noch nicht veröffentlicht).'
         }
       >
         <ChannelPreviews view={view} />

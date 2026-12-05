@@ -41,6 +41,10 @@ export function decisionNote(
     author: string;
     approvedBy?: string | null;
     discardedBy?: string | null;
+    /** "Website und Wiki" – channels Postomat publishes itself. */
+    autoNames?: string;
+    /** "Meetup und Instagram" – channels the Medienteam posts by hand. */
+    copyNames?: string;
   },
 ): string | null {
   const author = `@${who.author}`;
@@ -49,7 +53,15 @@ export function decisionNote(
     case 'sammeln':
       return `Entwurf – ${author} hat ihn noch nicht ans Medienteam geschickt (im Chat mit @postomat oder auf der Beitragsseite). Freigeben geht erst danach.`;
     case 'geplant':
-      return `Freigegeben${by(who.approvedBy)}. Postomat veröffentlicht die automatischen Kanäle; Kopiervorlagen postest du selbst über die Kopierhilfe (siehe „Status der Kanäle“). ${author} bekommt die Links per DM.`;
+      return [
+        `Freigegeben${by(who.approvedBy)}.`,
+        who.autoNames && `${who.autoNames} veröffentlicht Postomat.`,
+        who.copyNames &&
+          `${who.copyNames} postet jemand aus dem Medienteam selbst über die Kopierhilfe (siehe „Status der Kanäle“).`,
+        `${author} bekommt die Links per DM.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
     case 'online':
       return `Online – freigegeben${by(who.approvedBy)}. Die Links stehen unter „Status der Kanäle“; ${author} hat sie per DM bekommen.`;
     case 'verworfen':

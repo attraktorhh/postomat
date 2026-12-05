@@ -10,11 +10,28 @@ describe('decisionNote', () => {
     );
   });
 
-  it('names approver, copy channels and the DM to the author', () => {
-    const text = decisionNote('geplant', { author: 'lena', approvedBy: 'kai' });
-    expect(text).toContain('Freigegeben von @kai');
-    expect(text).toContain('Kopierhilfe');
-    expect(text).toContain('@lena bekommt die Links per DM');
+  it('names approver, the real channels and the DM to the author', () => {
+    expect(
+      decisionNote('geplant', {
+        author: 'lena',
+        approvedBy: 'kai',
+        autoNames: 'Website und Wiki',
+        copyNames: 'Meetup und Instagram',
+      }),
+    ).toBe(
+      'Freigegeben von @kai. Website und Wiki veröffentlicht Postomat. Meetup und Instagram postet jemand aus dem Medienteam selbst über die Kopierhilfe (siehe „Status der Kanäle“). @lena bekommt die Links per DM.',
+    );
+  });
+
+  it('leaves out channel groups that do not exist', () => {
+    const text = decisionNote('geplant', {
+      author: 'lena',
+      approvedBy: 'kai',
+      autoNames: 'Website',
+    });
+    expect(text).toBe(
+      'Freigegeben von @kai. Website veröffentlicht Postomat. @lena bekommt die Links per DM.',
+    );
   });
 
   it('names who discarded and that nothing is left to do', () => {

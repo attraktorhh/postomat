@@ -128,7 +128,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
         // queued worker job then finds the banner current and skips.
         await renderBanners(deps, await getPost(deps.db, id));
         return {
-          ok: 'Banner-Farbe gespeichert. Im Thread der Karte erscheint das neue Banner mit der nächsten Version.',
+          ok: (await getPost(deps.db, id)).cardEventId
+            ? 'Banner-Farbe gespeichert. Im Thread der Karte erscheint das neue Banner mit der nächsten Version.'
+            : 'Banner-Farbe gespeichert.',
         };
       case 'meetup_category':
         await setMeetupCategory(deps, id, a.category, user.username);
@@ -172,20 +174,34 @@ export async function action({ request, params }: ActionFunctionArgs) {
           };
         if (d.kind === 'outdated_version')
           return {
-            error: `${THREAD.outdated} Die Seite zeigt eine ältere Version – bitte neu laden.`,
+            error:
+              'Inzwischen hat sich etwas geändert (neue Version oder geänderte Texte). Lade die Seite neu, prüf die Änderungen und gib dann frei.',
           };
         return { error: 'Der Beitrag kann gerade nicht freigegeben werden.' };
       }
       case 'request_change': {
-        await requestChange(deps, id, user.username, a.comment, {
-          via: 'web',
-        });
+        const changed = await requestChange(
+          deps,
+          id,
+          user.username,
+          a.comment,
+          { via: 'web' },
+        );
+        // false: someone else changed the status meanwhile – nothing was sent.
+        if (!changed)
+          return {
+            error:
+              'Der Beitrag steht nicht mehr zur Freigabe – inzwischen hat jemand anderes entschieden. Niemand wurde informiert. Lade die Seite neu.',
+          };
         const author = await authorOf();
+        const thread = a.comment?.trim()
+          ? 'deine Nachricht steht im Thread der Karte'
+          : 'im Thread der Karte steht ein Hinweis';
         return {
           ok:
             author === user.username
-              ? 'Zurück in Bearbeitung. Der Hinweis steht im Thread der Karte.'
-              : `Zurück in Bearbeitung. @${author} ist per DM informiert, der Hinweis steht im Thread der Karte.`,
+              ? `Zurück in Bearbeitung, ${thread}.`
+              : `Zurück in Bearbeitung. @${author} ist per DM informiert, ${thread}.`,
         };
       }
       case 'resubmit': {
@@ -401,7 +417,7 @@ function ChannelStatusRows({
         .map((c) => (
           <li
             key={c.channel}
-            className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-border p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-center"
+            className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-border p-3 lg:grid-cols-[7rem_minmax(0,1fr)_auto] lg:items-center"
           >
             <b>{c.name}</b>
             <span className="min-w-0 text-meta text-muted [overflow-wrap:anywhere]">
@@ -464,7 +480,7 @@ function ChannelStatusRows({
                   </Link>
                 )}
             </span>
-            <div className="sm:col-span-3 empty:hidden">
+            <div className="lg:col-span-3 empty:hidden">
               <ResultFor
                 keys={[`retry:${c.channel}`]}
                 last={last}
@@ -555,6 +571,8 @@ export default function RedaktionPost() {
                 author: p.authorUsername,
                 approvedBy: p.approvedBy,
                 discardedBy: p.discardedBy,
+                autoNames,
+                copyNames,
               });
               return note && <p className="text-sm text-muted">{note}</p>;
             })()}
@@ -574,10 +592,11 @@ export default function RedaktionPost() {
                   fullWidth
                   isDisabled={isAuthor || nav.state !== 'idle'}
                   isPending={busy('approve')}
+                  aria-describedby="approve-help"
                 >
                   Freigeben und veröffentlichen
                 </PendingButton>
-                <p className="mt-2 text-meta text-muted">
+                <p id="approve-help" className="mt-2 text-meta text-muted">
                   {isAuthor
                     ? 'Eigener Beitrag – jemand anderes aus dem Medienteam muss freigeben.'
                     : [
@@ -608,8 +627,8 @@ export default function RedaktionPost() {
                 <p className="mt-2 text-meta text-muted">
                   Stellt die Änderungen als v{p.version + 1} wieder zur
                   Freigabe. Im Thread der Karte erscheint „Neue Version“, dann
-                  kann jemand aus dem Medienteam freigeben. {author} wird nicht
-                  benachrichtigt.
+                  kann jemand aus dem Medienteam freigeben.
+                  {!isAuthor && ` ${author} wird nicht informiert.`}
                 </p>
               </Form>
             )}
@@ -631,6 +650,8 @@ export default function RedaktionPost() {
                   Der Beitrag geht zurück in Bearbeitung (Status „Änderung
                   gewünscht“). Das Medienteam ändert ihn hier und stellt ihn
                   erneut zur Freigabe. Die KI ändert nichts.
+                  {!isAuthor &&
+                    ` ${author} muss nichts tun und kann darauf nicht antworten – brauchst du eine Antwort, nimm „Frage an ${author}“.`}
                 </p>
                 <label htmlFor="comment" className="text-sm font-medium">
                   {isAuthor
@@ -642,7 +663,7 @@ export default function RedaktionPost() {
                   name="comment"
                   rows={2}
                   aria-describedby="comment-help"
-                  placeholder="z. B. Uhrzeit stimmt nicht, bitte prüfen"
+                  placeholder="z. B. Uhrzeit im Text ist falsch – wird korrigiert"
                   className="w-full"
                 />
                 <PendingButton
@@ -692,7 +713,7 @@ export default function RedaktionPost() {
             </div>
           </Section>
 
-          {formVisible('ask', p.status) && (
+          {formVisible('ask', p.status) && !isAuthor && (
             <Section
               id="rueckfrage"
               title={`Frage an ${author}`}
@@ -872,7 +893,9 @@ export default function RedaktionPost() {
             description={
               editable
                 ? 'Pro Kanal bearbeiten und speichern. Veröffentlicht wird erst nach der Freigabe. Von Hand geänderte Texte überschreibt die KI nicht.'
-                : 'Nach der Freigabe nicht mehr änderbar.'
+                : p.status === 'verworfen'
+                  ? 'Verworfen – nicht mehr änderbar.'
+                  : 'Nach der Freigabe nicht mehr änderbar.'
             }
             actions={
               <div
@@ -966,8 +989,9 @@ export default function RedaktionPost() {
                     Banner-Farbe
                   </span>
                   <span className="text-meta text-muted">
-                    Ändert das Banner sofort hier; im Thread der Karte erscheint
-                    es mit der nächsten Version.
+                    {p.hasCard
+                      ? 'Ändert das Banner sofort hier; im Thread der Karte erscheint es mit der nächsten Version.'
+                      : 'Ändert das Banner sofort hier.'}
                   </span>
                   <div
                     className="flex flex-wrap gap-2"
@@ -1145,7 +1169,8 @@ export default function RedaktionPost() {
                   </div>
                   <p className="text-meta text-muted">
                     Banner und – vor der Freigabe – die KI-Texte werden
-                    automatisch angepasst. {author} wird nicht benachrichtigt.
+                    automatisch angepasst.
+                    {!isAuthor && ` ${author} wird nicht informiert.`}
                   </p>
                   <ResultFor keys={['facts']} last={last} result={result} />
                 </Form>
@@ -1159,7 +1184,9 @@ export default function RedaktionPost() {
             description={
               approvedPhase
                 ? 'So erscheint der Beitrag in den Kanälen.'
-                : 'So würde der Beitrag in den Kanälen aussehen (noch nicht veröffentlicht).'
+                : p.status === 'verworfen'
+                  ? 'So hätte der Beitrag ausgesehen – er wird nicht veröffentlicht (verworfen).'
+                  : 'So würde der Beitrag in den Kanälen aussehen (noch nicht veröffentlicht).'
             }
           >
             <ChannelPreviews view={view} />

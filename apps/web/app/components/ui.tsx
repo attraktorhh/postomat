@@ -144,12 +144,20 @@ export function Quote({
  */
 export function PendingButton({
   children,
+  className,
   ...props
-}: Omit<React.ComponentProps<typeof Button>, 'children'> & {
+}: Omit<React.ComponentProps<typeof Button>, 'children' | 'className'> & {
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <Button {...props}>
+    <Button
+      {...props}
+      // Full-width labels name people and channels: let them wrap.
+      className={[props.fullWidth ? 'pm-wrap' : '', className ?? '']
+        .join(' ')
+        .trim()}
+    >
       {({ isPending }) => (
         <>
           {isPending && <Spinner color="current" size="sm" />}

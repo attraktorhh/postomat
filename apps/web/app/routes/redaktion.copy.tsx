@@ -164,7 +164,7 @@ export default function CopyHelper() {
         description={
           channel === 'meetup'
             ? 'Nichts wird automatisch gepostet – du legst das Event selbst an. Tipp: In Meetup „Event kopieren“ beim letzten ähnlichen Event wählen, dann nur die Felder unten ersetzen.'
-            : `Nichts wird automatisch gepostet – du postest selbst auf ${CHANNEL_NAMES[channel]}.`
+            : `Nichts wird automatisch gepostet – du postest selbst (${CHANNEL_NAMES[channel]}).`
         }
         actions={
           channel === 'meetup' ? (
