@@ -1,0 +1,218 @@
+# Postomat on Coolify (build pack "Docker Compose", this file as compose location).
+#
+# Runs Postgres, a local LLM (llama.cpp, CPU), worker, bot and web. Everything
+# else (Matrix homeserver, OIDC, WordPress, MediaWiki, Nextcloud, Meetup feed)
+# is external and configured through Coolify environment variables – see
+# .env.example and the README section "Echte Dienste". Without WordPress/MediaWiki credentials those
+# channels run as copy helpers; without Nextcloud credentials photos and
+# banners go to the shared `media` volume.
+#
+# Volumes:
+#   bot-data  – Matrix E2EE crypto store + sync token. NEVER delete it: the bot
+#               device's keys live only here.
+#   media     – photo/banner fallback store, shared by bot, worker and web.
+#   pgdata    – Postgres.
+#   llm-models – the GGUF model, downloaded from Hugging Face on the first start
+#               (~5 GB for Ministral 8B; the worker waits until it is loaded).
+#
+# Local model: AI_PROVIDER=openai-compatible, AI_BASE_URL=http://llm:8080/v1,
+# AI_MODEL=local, AI_PROMPT_STYLE=compact, AI_TEMPERATURE=0,
+# AI_TEXT_TEMPERATURE=0.3, AI_TIMEOUT_MS=600000, AI_STARTUP_TIMEOUT_MS=600000.
+# Ministral 8B (default) writes texts fit to publish; on the busy test host it
+# generates ~2 tok/s (30–60 s per message, 2–4 min for the texts) and uses
+# ~4.5 GB. LLM_HF_MODEL picks another GGUF (repo:quant), e.g.
+# mistralai/Ministral-3-3B-Instruct-2512-GGUF:Q4_K_M: twice as fast, but poor
+# German in the texts. LLM_THREADS: more than 4 threads is slower on a shared
+# host (the threads wait for each other).
+#
+# Migrations run in the worker on every start; bot and web wait for it.
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: postomat
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: postomat
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postomat -d postomat']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Named volumes start root-owned; the apps run as `node` (uid 1000).
+  volume-init:
+    image: busybox:1.37
+    command: ['sh', '-c', 'chown -R 1000:1000 /data/media']
+    volumes:
+      - media:/data/media
+    restart: 'no'
+    exclude_from_hc: true
+
+  # OpenAI-compatible endpoint for bot and worker; not published outside.
+  # RAM: Ministral 3B ~3.5 GB, 8B ~8 GB (model + context for three slots).
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-b9191
+    # A shared host: cap memory and cores so the model cannot starve the rest.
+    mem_limit: ${LLM_MEM_LIMIT:-7g}
+    # CPU priority over the other containers while the model answers (it is
+    # idle otherwise): doubles the generation speed on the busy test host.
+    cpu_shares: ${LLM_CPU_SHARES:-8192}
+    command:
+      - -hf
+      - ${LLM_HF_MODEL:-mistralai/Ministral-3-8B-Instruct-2512-GGUF:Q4_K_M}
+      - -t
+      - ${LLM_THREADS:-4}
+      - --no-mmproj
+      - --alias
+      - local
+      # Three slots, so interpret, texts and Meetup calls each keep their
+      # prompt cache; 2730 tokens each (the longest call, a text change, needs
+      # ~2000).
+      - -np
+      - '3'
+      - -c
+      - '8192'
+      # HTTP timeout above AI_TIMEOUT_MS, so the client's limit is the one.
+      - --timeout
+      - '900'
+      # Prompt cache in RAM (default 8 GiB, above mem_limit): our prompts are
+      # ~1500 tokens (~200 MB each with 8B), so 1 GiB keeps several.
+      - --cache-ram
+      - '1024'
+      - --jinja
+      - --no-ui
+    environment:
+      LLAMA_CACHE: /models
+    volumes:
+      - llm-models:/models
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:8080/health']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      # The first start downloads the model (and the unused vision projector,
+      # ~0.8 GB, which -hf fetches despite --no-mmproj).
+      start_period: 2h
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    # Startup waits for the AI endpoint (AI_STARTUP_TIMEOUT_MS): the first
+    # request to a local model on a busy CPU reads the whole rules prompt.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15m
+    environment: &app-env
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://postomat:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/postomat
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL}
+      MEDIA_LOCAL_DIR: /data/media
+      # Matrix
+      MATRIX_HOMESERVER_URL: ${MATRIX_HOMESERVER_URL}
+      MATRIX_ACCESS_TOKEN: ${MATRIX_ACCESS_TOKEN}
+      MATRIX_DEVICE_ID: ${MATRIX_DEVICE_ID:-POSTOMAT}
+      MATRIX_MEMBER_ROOMS: ${MATRIX_MEMBER_ROOMS:-}
+      MATRIX_MEDIENTEAM_ROOM: ${MATRIX_MEDIENTEAM_ROOM:-}
+      # OIDC (web)
+      OIDC_ISSUER: ${OIDC_ISSUER}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-postomat}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      OIDC_USERNAME_CLAIM: ${OIDC_USERNAME_CLAIM:-preferred_username}
+      OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
+      SESSION_SECRET: ${SERVICE_PASSWORD_64_SESSION}
+      # AI (required for bot and worker)
+      AI_PROVIDER: ${AI_PROVIDER:-openai-compatible}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_STRUCTURED_OUTPUT: ${AI_STRUCTURED_OUTPUT:-json_schema}
+      AI_REASONING: ${AI_REASONING:-}
+      # Small local models (llama.cpp): compact, AI_TEMPERATURE=0, longer timeouts.
+      AI_PROMPT_STYLE: ${AI_PROMPT_STYLE:-standard}
+      AI_TEMPERATURE: ${AI_TEMPERATURE:-}
+      AI_TEXT_TEMPERATURE: ${AI_TEXT_TEMPERATURE:-}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-20000}
+      AI_STARTUP_TIMEOUT_MS: ${AI_STARTUP_TIMEOUT_MS:-120000}
+      # Quick follow-up DMs are read as one message.
+      DM_MERGE_MS: ${DM_MERGE_MS:-3000}
+      # Channels (empty credentials = copy helper)
+      WORDPRESS_URL: ${WORDPRESS_URL:-http://localhost:8081}
+      WORDPRESS_USERNAME: ${WORDPRESS_USERNAME:-}
+      WORDPRESS_APP_PASSWORD: ${WORDPRESS_APP_PASSWORD:-}
+      WORDPRESS_POST_STATUS: ${WORDPRESS_POST_STATUS:-publish}
+      MEDIAWIKI_API_URL: ${MEDIAWIKI_API_URL:-http://localhost:8082/api.php}
+      MEDIAWIKI_PAGE_BASE_URL: ${MEDIAWIKI_PAGE_BASE_URL:-http://localhost:8082/index.php/}
+      MEDIAWIKI_BOT_USERNAME: ${MEDIAWIKI_BOT_USERNAME:-}
+      MEDIAWIKI_BOT_PASSWORD: ${MEDIAWIKI_BOT_PASSWORD:-}
+      NEXTCLOUD_WEBDAV_URL: ${NEXTCLOUD_WEBDAV_URL:-http://localhost:8083/remote.php/dav/files/postomat}
+      NEXTCLOUD_USERNAME: ${NEXTCLOUD_USERNAME:-}
+      NEXTCLOUD_PASSWORD: ${NEXTCLOUD_PASSWORD:-}
+      MEETUP_ICAL_URL: ${MEETUP_ICAL_URL}
+      MEETUP_GROUP_URL: ${MEETUP_GROUP_URL}
+    volumes:
+      - media:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+      llm:
+        condition: service_healthy
+      volume-init:
+        condition: service_completed_successfully
+
+  bot:
+    build:
+      context: .
+      dockerfile: apps/bot/Dockerfile
+    # Startup waits for the AI endpoint (AI_STARTUP_TIMEOUT_MS): the first
+    # request to a local model on a busy CPU reads the whole rules prompt.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15m
+    environment: *app-env
+    volumes:
+      - bot-data:/data
+      - media:/data/media
+    depends_on:
+      worker:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      <<: *app-env
+      SERVICE_FQDN_WEB_3000: ${SERVICE_FQDN_WEB_3000}
+    volumes:
+      - media:/data/media
+    depends_on:
+      worker:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  media:
+  bot-data:
+  llm-models:
