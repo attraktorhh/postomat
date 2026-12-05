@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { build } from './fixtures.ts';
-import { DEFAULT_CONFIG, runChecks } from '@postomat/core';
+import { DEFAULT_CONFIG, runChecks, type CheckResult } from '@postomat/core';
 import {
   facebookText,
   instagramCaption,
@@ -10,6 +10,8 @@ import {
   wikiContent,
   wikiPageTitle,
   wordpressContent,
+  type CardChannel,
+  type CardInput,
   type TemplateContext,
 } from '../src/index.ts';
 
@@ -173,8 +175,9 @@ describe('Matrix messages', () => {
       editUrl: 'http://localhost:3000/redaktion/1',
     });
     expect(card.body).toMatchSnapshot();
+    expect(card.html).toMatchSnapshot();
     expect(card.html).toContain(
-      '<a href="http://localhost:3000/redaktion/1">Im Browser bearbeiten ↗</a>',
+      '➡️ <a href="http://localhost:3000/redaktion/1">Im Browser bearbeiten</a>',
     );
   });
 
@@ -190,6 +193,195 @@ describe('Matrix messages', () => {
     });
     expect(msg.body).toBe(
       'Freigegeben von @mira. Wiki ist online. ⚠️ Website: Fehler\n@mira: Meetup braucht dich kurz 👉 Kopierhilfe öffnen http://x/k',
+    );
+  });
+});
+
+describe('#medienteam card layout', () => {
+  const okChecks: CheckResult[] = [
+    { id: 'a', level: 'block', ok: true, label: 'Datum in der Zukunft' },
+    { id: 'b', level: 'warn', ok: true, label: 'EN-Text vorhanden' },
+    { id: 'c', level: 'warn', ok: true, label: 'Foto frei verwendbar' },
+  ];
+  const beforeApproval: CardChannel[] = [
+    { channel: 'wordpress', mode: 'auto', status: 'entwurf' },
+    { channel: 'wiki', mode: 'auto', status: 'entwurf' },
+    { channel: 'meetup', mode: 'copy', status: 'entwurf' },
+    { channel: 'instagram', mode: 'copy', status: 'entwurf' },
+    { channel: 'facebook', mode: 'copy', status: 'entwurf' },
+  ];
+  const base: CardInput = {
+    title: 'Lötkurs',
+    authorUsername: 'lena',
+    version: 2,
+    status: 'zur_freigabe',
+    type: 'event',
+    facts: { date: '2026-12-11', startTime: '18:00' },
+    channels: beforeApproval,
+    checks: okChecks,
+    editUrl: 'http://x/r/1',
+  };
+  const card = (over: Partial<CardInput> = {}) =>
+    renderCard({ ...base, ...over });
+  // Matrix org.matrix.custom.html allow-list (subset we may use).
+  const allowed = new Set([
+    'h4',
+    'p',
+    'b',
+    'i',
+    'ul',
+    'li',
+    'blockquote',
+    'a',
+    'br',
+  ]);
+  const tagsOf = (html: string) =>
+    [...html.matchAll(/<\/?([a-z0-9]+)/g)].map((m) => m[1]);
+
+  it.each([
+    ['zur_freigabe', '🟡 Zur Freigabe · v2 · von @lena'],
+    ['aenderung_gewuenscht', '🟠 Änderung gewünscht · v2 · von @lena'],
+    ['geplant', '🔵 Freigegeben · @mira · v2 · von @lena'],
+    ['online', '🟢 Online · v2 · von @lena'],
+    ['verworfen', '🔴 Verworfen · v2 · von @lena'],
+  ] as const)('status line for %s', (status, line) => {
+    const c = card({ status, approvedBy: 'mira' });
+    expect(c.body.split('\n')[1]).toBe(line);
+    const [emoji, ...rest] = line.split(' ');
+    expect(c.html).toContain(`<p>${emoji} <b>`);
+    expect(c.html).toContain(rest.join(' ').split(' · v2')[0]);
+    expect(tagsOf(c.html).every((t) => allowed.has(t))).toBe(true);
+    expect(c.html).not.toContain('<table');
+  });
+
+  it('shows the action footer for the state', () => {
+    expect(card().body).toContain(
+      '👍 = freigeben · Antwort im Thread = Änderung wünschen\n➡️ Im Browser bearbeiten: http://x/r/1',
+    );
+    expect(card({ status: 'aenderung_gewuenscht' }).body).toContain(
+      'Erneut zur Freigabe',
+    );
+    for (const status of ['geplant', 'online', 'verworfen'] as const) {
+      const c = card({ status });
+      expect(c.body).not.toContain('👍');
+      expect(c.html).toContain(
+        '<p>➡️ <a href="http://x/r/1">Im Browser ansehen</a></p>',
+      );
+    }
+  });
+
+  it('groups the channels before approval', () => {
+    const c = card();
+    expect(c.body).toContain(
+      [
+        'Kanäle:',
+        '• Website + Wiki: sofort automatisch',
+        '• Meetup: Kopierhilfe',
+        '• Instagram + Facebook: Kopiervorlage',
+      ].join('\n'),
+    );
+    expect(c.html).toContain(
+      '<p><b>Kanäle</b></p><ul><li>Website + Wiki: sofort automatisch</li><li>Meetup: Kopierhilfe</li><li>Instagram + Facebook: Kopiervorlage</li></ul>',
+    );
+  });
+
+  it('lists channel results with links and errors after approval', () => {
+    const c = card({
+      status: 'geplant',
+      approvedBy: 'mira',
+      channels: [
+        {
+          channel: 'wordpress',
+          mode: 'auto',
+          status: 'veroeffentlicht',
+          url: 'https://w/1',
+        },
+        { channel: 'wiki', mode: 'auto', status: 'fehler', error: 'HTTP 500' },
+        {
+          channel: 'meetup',
+          mode: 'copy',
+          status: 'erledigt',
+          url: 'https://m/1',
+        },
+        { channel: 'instagram', mode: 'copy', status: 'kopieren' },
+        { channel: 'facebook', mode: 'off', status: 'aus' },
+      ],
+    });
+    expect(c.body).toContain(
+      [
+        'Kanäle:',
+        '• Website: Online – https://w/1',
+        '• ⚠️ Wiki: Fehler',
+        '• Meetup: Gefunden – https://m/1',
+        '• Instagram: Kopieren',
+      ].join('\n'),
+    );
+    expect(c.html).toContain(
+      '<li>Website: Online – <a href="https://w/1">https://w/1</a></li><li>⚠️ Wiki: Fehler</li>',
+    );
+    expect(c.body).not.toContain('Facebook');
+    expect(c.body).not.toContain('sofort automatisch');
+  });
+
+  it('collapses passing checks into one line', () => {
+    const c = card();
+    expect(c.body).toContain('✅ Alle 3 Prüfungen ok');
+    expect(c.html).toContain('<p>✅ Alle 3 Prüfungen ok</p>');
+    expect(c.body).not.toContain('EN-Text vorhanden');
+  });
+
+  it('lists only failing checks with a count', () => {
+    const c = card({
+      checks: [
+        okChecks[0],
+        { ...okChecks[1], ok: false },
+        { ...okChecks[2], ok: false },
+      ],
+    });
+    expect(c.body).toContain(
+      'Prüfungen (1 von 3 ok)\n• ⚠️ EN-Text vorhanden\n• ⚠️ Foto frei verwendbar',
+    );
+    expect(c.body).not.toContain('Datum in der Zukunft');
+    expect(c.html).toContain(
+      '<p><b>Prüfungen (1 von 3 ok)</b></p><ul><li>⚠️ EN-Text vorhanden</li><li>⚠️ Foto frei verwendbar</li></ul>',
+    );
+  });
+
+  it('shows note and IG excerpt as quotes, and leaves them out when absent', () => {
+    const withAll = card({ note: 'Bitte Fotos', instagramExcerpt: 'Lust?' });
+    expect(withAll.body).toContain('IG: „Lust?“');
+    expect(withAll.body).toContain('💬 Notiz von @lena: „Bitte Fotos“');
+    expect(withAll.html).toContain(
+      '<blockquote><i>IG:</i> „Lust?“</blockquote>',
+    );
+    expect(withAll.html).toContain(
+      '<blockquote>💬 <b>Notiz von @lena:</b> „Bitte Fotos“</blockquote>',
+    );
+    const bare = card();
+    expect(bare.body).not.toContain('IG:');
+    expect(bare.body).not.toContain('💬');
+    expect(bare.html).not.toContain('<blockquote>');
+  });
+
+  it('formats the approval summary as paragraphs and a list', () => {
+    const msg = approvedSummary({
+      approver: 'mira',
+      copyHelperUrl: 'http://x/k',
+      channels: [
+        {
+          channel: 'wordpress',
+          mode: 'auto',
+          status: 'veroeffentlicht',
+          url: 'https://w/1',
+        },
+        { channel: 'wiki', mode: 'auto', status: 'fehler' },
+        { channel: 'meetup', mode: 'copy', status: 'kopieren' },
+      ],
+    });
+    expect(msg.html).toBe(
+      '<p>🔵 <b>Freigegeben</b> von @mira.</p>' +
+        '<ul><li>🟢 Website: online – <a href="https://w/1">https://w/1</a></li><li>⚠️ Wiki: Fehler</li></ul>' +
+        '<p>@mira: Meetup braucht dich kurz 👉 <a href="http://x/k">Kopierhilfe öffnen</a></p>',
     );
   });
 });

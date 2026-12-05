@@ -226,71 +226,152 @@ export function cardStatusLabel(
   }
 }
 
+/** Status emoji: the meaning never depends on colour alone (label follows). */
+const STATUS_EMOJI: Record<PostStatus, string> = {
+  sammeln: '⚪',
+  zur_freigabe: '🟡',
+  aenderung_gewuenscht: '🟠',
+  geplant: '🔵',
+  online: '🟢',
+  verworfen: '🔴',
+};
+
+const TYPE_EMOJI: Record<PostType, string> = {
+  event: '🎉',
+  projekt: '🛠️',
+};
+
+/**
+ * How each active channel will go out, grouped: auto channels first, then the
+ * Meetup copy helper, then the IG/FB copy templates.
+ */
 export function channelChips(channels: CardChannel[]): string[] {
   const active = channels.filter((c) => c.mode !== 'off');
   const chips: string[] = [];
-  const auto = active
-    .filter((c) => c.mode === 'auto')
-    .map((c) => CHANNEL_NAMES[c.channel]);
-  if (auto.length) chips.push(`${auto.join(' + ')}: sofort`);
-  for (const c of active.filter((x) => x.mode === 'copy')) {
-    if (c.channel === 'meetup') chips.push('Meetup: Kopierhilfe');
-    else if (c.channel === 'instagram') chips.push('IG: Kopiervorlage');
-    else if (c.channel === 'facebook') chips.push('FB: Kopiervorlage');
-    else chips.push(`${CHANNEL_NAMES[c.channel]}: Kopierhilfe`);
-  }
+  const names = (cs: CardChannel[]) =>
+    cs.map((c) => CHANNEL_NAMES[c.channel]).join(' + ');
+  const auto = active.filter((c) => c.mode === 'auto');
+  if (auto.length) chips.push(`${names(auto)}: sofort automatisch`);
+  const copy = active.filter((c) => c.mode === 'copy');
+  const helper = copy.filter(
+    (c) => c.channel !== 'instagram' && c.channel !== 'facebook',
+  );
+  for (const c of helper)
+    chips.push(`${CHANNEL_NAMES[c.channel]}: Kopierhilfe`);
+  const social = copy.filter(
+    (c) => c.channel === 'instagram' || c.channel === 'facebook',
+  );
+  if (social.length) chips.push(`${names(social)}: Kopiervorlage`);
   return chips;
 }
 
-function channelResult(c: CardChannel): string {
+/** One channel after approval: label, result and (when there is one) link. */
+function channelResult(c: CardChannel): { text: string; url?: string } {
+  const name = CHANNEL_NAMES[c.channel];
+  if (c.status === 'fehler') return { text: `⚠️ ${name}: Fehler` };
   const label =
     c.status === 'erledigt' && c.channel === 'meetup'
       ? 'Gefunden'
       : CHANNEL_STATUS_LABELS[c.status];
-  if (c.status === 'fehler') return `⚠️ ${CHANNEL_NAMES[c.channel]}: Fehler`;
-  return `${CHANNEL_NAMES[c.channel]}: ${label}${c.url ? ` – ${c.url}` : ''}`;
+  return { text: `${name}: ${label}`, url: c.url ?? undefined };
 }
 
+/** Checks summary: one line when all pass, else only the failing ones. */
+function checksSummary(checks: CheckResult[]): {
+  head: string;
+  failing: string[];
+} | null {
+  if (!checks.length) return null;
+  const failing = checks.filter((c) => !c.ok).map((c) => `⚠️ ${c.label}`);
+  const okCount = checks.length - failing.length;
+  if (!failing.length)
+    return { head: `✅ Alle ${checks.length} Prüfungen ok`, failing };
+  return {
+    head: `Prüfungen (${okCount} von ${checks.length} ok)`,
+    failing,
+  };
+}
+
+/**
+ * The #medienteam review card: heading, status line, facts, IG excerpt,
+ * channels, note, checks and an action footer. HTML uses only tags from
+ * Matrix's `org.matrix.custom.html` allow-list (no tables, no nested lists);
+ * the plain body mirrors the same structure line by line.
+ */
 export function renderCard(input: CardInput): MatrixText {
-  const header = `${input.title} · von @${input.authorUsername} · v${input.version}`;
-  const status = cardStatusLabel(input);
-  const footer = cardFooter(input.status);
-  const facts = factsLineShort(input.type, input.facts);
-  const chips = channelChips(input.channels);
-  const checks = input.checks.map((c) => `${c.ok ? '✓' : '!'} ${c.label}`);
+  const heading = `${TYPE_EMOJI[input.type]} ${input.title}`;
+  const statusLabel = cardStatusLabel(input);
+  const statusMeta = `v${input.version} · von @${input.authorUsername}`;
+  const statusEmoji = STATUS_EMOJI[input.status];
+  const facts = `📅 ${factsLineShort(input.type, input.facts)}`;
   const approvedPhase = input.status === 'geplant' || input.status === 'online';
-  const results = approvedPhase
-    ? input.channels.filter((c) => c.mode !== 'off').map(channelResult)
-    : [];
+  const active = input.channels.filter((c) => c.mode !== 'off');
+  const channelLines = approvedPhase
+    ? active.map(channelResult)
+    : channelChips(input.channels).map((text) => ({
+        text,
+        url: undefined as string | undefined,
+      }));
+  const checks = checksSummary(input.checks);
+  const footer = cardFooter(input.status);
+  const note = input.note
+    ? `Notiz von @${input.authorUsername}: „${input.note}“`
+    : '';
+
   const body = [
-    `${header} · ${status}`,
+    heading,
+    `${statusEmoji} ${statusLabel} · ${statusMeta}`,
     facts,
     input.instagramExcerpt ? `IG: „${input.instagramExcerpt}“` : '',
-    chips.join(' · '),
-    input.note ? `Notiz von @${input.authorUsername}: „${input.note}“` : '',
-    checks.join(' · '),
-    results.length ? results.join('\n') : '',
-    `${footer.text ? `${footer.text} · ` : ''}${footer.link} ↗ ${input.editUrl}`,
+    channelLines.length
+      ? [
+          'Kanäle:',
+          ...channelLines.map(
+            (l) => `• ${l.text}${l.url ? ` – ${l.url}` : ''}`,
+          ),
+        ].join('\n')
+      : '',
+    note ? `💬 ${note}` : '',
+    checks
+      ? [checks.head, ...checks.failing.map((f) => `• ${f}`)].join('\n')
+      : '',
+    footer.text,
+    `➡️ ${footer.link}: ${input.editUrl}`,
   ]
     .filter(Boolean)
     .join('\n');
 
   const html = [
-    `<b>${esc(input.title)}</b> · von @${esc(input.authorUsername)} · v${input.version} · <b>${esc(status)}</b>`,
-    `<b>${esc(facts)}</b>`,
-    input.instagramExcerpt ? `<i>IG: „${esc(input.instagramExcerpt)}“</i>` : '',
-    chips.map((c) => `<code>${esc(c)}</code>`).join(' '),
-    input.note
-      ? `<blockquote>Notiz von @${esc(input.authorUsername)}: „${esc(input.note)}“</blockquote>`
+    `<h4>${esc(heading)}</h4>`,
+    `<p>${statusEmoji} <b>${esc(statusLabel)}</b> · ${esc(statusMeta)}</p>`,
+    `<p>${esc(facts)}</p>`,
+    input.instagramExcerpt
+      ? `<blockquote><i>IG:</i> „${esc(input.instagramExcerpt)}“</blockquote>`
       : '',
-    checks.map(esc).join(' · '),
-    results.length
-      ? `<ul>${results.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`
+    channelLines.length
+      ? `<p><b>Kanäle</b></p><ul>${channelLines
+          .map(
+            (l) =>
+              `<li>${esc(l.text)}${
+                l.url ? ` – <a href="${esc(l.url)}">${esc(l.url)}</a>` : ''
+              }</li>`,
+          )
+          .join('')}</ul>`
       : '',
-    `<sub>${footer.text ? `${esc(footer.text)} · ` : ''}<a href="${esc(input.editUrl)}">${esc(footer.link)} ↗</a></sub>`,
+    note
+      ? `<blockquote>💬 <b>Notiz von @${esc(input.authorUsername)}:</b> „${esc(input.note ?? '')}“</blockquote>`
+      : '',
+    checks
+      ? checks.failing.length
+        ? `<p><b>${esc(checks.head)}</b></p><ul>${checks.failing
+            .map((f) => `<li>${esc(f)}</li>`)
+            .join('')}</ul>`
+        : `<p>${esc(checks.head)}</p>`
+      : '',
+    `<p>${footer.text ? `${esc(footer.text)}<br>` : ''}➡️ <a href="${esc(input.editUrl)}">${esc(footer.link)}</a></p>`,
   ]
     .filter(Boolean)
-    .join('<br>');
+    .join('');
   return { body, html };
 }
 
@@ -299,7 +380,7 @@ function cardFooter(status: PostStatus): { text: string; link: string } {
   switch (status) {
     case 'zur_freigabe':
       return {
-        text: '👍 freigeben · im Thread antworten = Änderung',
+        text: '👍 = freigeben · Antwort im Thread = Änderung wünschen',
         link: 'Im Browser bearbeiten',
       };
     case 'aenderung_gewuenscht':
@@ -361,11 +442,24 @@ export function approvedSummary(input: {
     );
   for (const f of failed) parts.push(`⚠️ ${CHANNEL_NAMES[f.channel]}: Fehler`);
   let body = parts.join(' ');
-  let html = esc(body);
+  const items = [
+    ...online.map(
+      (c) =>
+        `<li>🟢 ${esc(CHANNEL_NAMES[c.channel])}: online${
+          c.url ? ` – <a href="${esc(c.url)}">${esc(c.url)}</a>` : ''
+        }</li>`,
+    ),
+    ...failed.map(
+      (c) => `<li>⚠️ ${esc(CHANNEL_NAMES[c.channel])}: Fehler</li>`,
+    ),
+  ];
+  let html = `<p>🔵 <b>Freigegeben</b> von @${esc(input.approver)}.</p>${
+    items.length ? `<ul>${items.join('')}</ul>` : ''
+  }`;
   if (copy.length) {
     const ask = `@${input.approver}: ${names(copy)} ${copy.length > 1 ? 'brauchen' : 'braucht'} dich kurz 👉 Kopierhilfe öffnen`;
     body += `\n${ask} ${input.copyHelperUrl}`;
-    html += `<br>${esc(ask.replace(/ Kopierhilfe öffnen$/, ''))} <a href="${esc(input.copyHelperUrl)}">Kopierhilfe öffnen</a>`;
+    html += `<p>${esc(ask.replace(/ Kopierhilfe öffnen$/, ''))} <a href="${esc(input.copyHelperUrl)}">Kopierhilfe öffnen</a></p>`;
   }
   return { body, html };
 }

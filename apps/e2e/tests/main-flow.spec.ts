@@ -112,13 +112,18 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     expect(cards).toHaveLength(1);
     cardId = cards[0].eventId;
     expect(h.card(cardId)).toContain(
-      'Lötkurs für Anfänger · von @lena · v1 · Zur Freigabe',
+      '🎉 Lötkurs für Anfänger\n🟡 Zur Freigabe · v1 · von @lena',
     );
     expect(h.card(cardId)).toContain(
       'Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €',
     );
     expect(h.card(cardId)).toContain(
-      'Website + Wiki: sofort · Meetup: Kopierhilfe · IG: Kopiervorlage · FB: Kopiervorlage',
+      [
+        'Kanäle:',
+        '• Website + Wiki: sofort automatisch',
+        '• Meetup: Kopierhilfe',
+        '• Instagram + Facebook: Kopiervorlage',
+      ].join('\n'),
     );
     // banner in the card's thread
     expect(
@@ -151,7 +156,7 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     );
     await resubmit(h.deps, 1, 'kai');
     await h.queue.drain();
-    expect(h.card(cardId)).toContain('v2 · Zur Freigabe');
+    expect(h.card(cardId)).toContain('🟡 Zur Freigabe · v2');
     const cards = h.matrix
       .messages(ROOMS.medienteam)
       .filter((m) => !m.opts.threadRoot && !m.opts.replaces);
@@ -246,7 +251,7 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     await h.queue.drain();
     const [p] = await h.db.db.select().from(posts);
     expect(p.status).toBe('online');
-    expect(h.card(cardId)).toContain('· Online');
+    expect(h.card(cardId)).toContain('🟢 Online · v');
     expect(h.matrix.messages(ROOMS.dmLena).at(-1)?.body).toContain(
       'Instagram zu „Lötkurs für Anfänger“ ist da',
     );
