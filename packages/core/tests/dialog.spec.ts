@@ -4,8 +4,11 @@ import {
   expectedAnswer,
   initialDialogState,
   interpretContext,
+  isBareNo,
   isComplete,
   openQuestion,
+  readsAsChangeWish,
+  readsAsSubmit,
   NOT_UNDERSTOOD,
   PHOTO_REQUIRED_PROJEKT,
   REVIEW_NOT_YET,
@@ -528,6 +531,47 @@ describe('dialog edge cases (review findings)', () => {
     // However the AI files "die Rechtschreibung", it is the text wish.
     const wish = advanceDialog(r.state, msg({ intent: 'unclear' }), deps);
     expect(wish.effects).toEqual([{ kind: 'change_request', instruction: '' }]);
+  });
+
+  it('after "nein" the AI is told to expect the wish, not a submit', () => {
+    const r = advanceDialog(review(), msg({ intent: 'confirm_no' }), deps);
+    expect(expectedAnswer(r.state)).toBe('text_change');
+    expect(interpretContext(r.state, {}).question).toBe(TEXT_CHANGE_QUESTION());
+    // A wish without an instruction is the member's own message.
+    const wish = advanceDialog(
+      r.state,
+      msg({ intent: 'request_text_change' }),
+      deps,
+    );
+    expect(wish.effects).toEqual([{ kind: 'change_request', instruction: '' }]);
+    expect(expectedAnswer(wish.state)).toBe('submit');
+  });
+
+  // The real test chat: "Schreib alles neu" was submitted.
+  it.each([
+    ['abschicken', true],
+    ['Abschicken!', true],
+    ['passt, schick’s ab', true],
+    ['passt so, schick’s ab', true],
+    ['ja', true],
+    ['👍', true],
+    ['Sieht gut aus, raus damit', true],
+    ['Schreib alles neu', false],
+    ['Sounds terrible and has spelling/syntax issues', false],
+    ['nicht abschicken', false],
+    ['Schick es ab, aber korrigier vorher die Fehler', false],
+    ['noch nicht', false],
+    ['hmm', false],
+  ])('readsAsSubmit(%j) = %s', (text, yes) => {
+    expect(readsAsSubmit(text)).toBe(yes);
+  });
+
+  it('tells a wish from a plain "nein"', () => {
+    expect(readsAsChangeWish('Schreib alles neu')).toBe(true);
+    expect(readsAsChangeWish('hmm')).toBe(false);
+    expect(isBareNo('Nein')).toBe(true);
+    expect(isBareNo('nee.')).toBe(true);
+    expect(isBareNo('Nein, klingt furchtbar')).toBe(false);
   });
 
   it('while the summary is missing the open question asks for "nochmal"', () => {
