@@ -13,14 +13,17 @@
 #   media     – photo/banner fallback store, shared by bot, worker and web.
 #   pgdata    – Postgres.
 #   llm-models – the GGUF model, downloaded from Hugging Face on the first start
-#               (~2 GB for Ministral 3B; the worker waits until it is loaded).
+#               (~5 GB for Ministral 8B; the worker waits until it is loaded).
 #
 # Local model: AI_PROVIDER=openai-compatible, AI_BASE_URL=http://llm:8080/v1,
 # AI_MODEL=local, AI_PROMPT_STYLE=compact, AI_TEMPERATURE=0,
-# AI_TEXT_TEMPERATURE=0.7, AI_TIMEOUT_MS=300000, AI_STARTUP_TIMEOUT_MS=600000.
-# LLM_HF_MODEL picks another GGUF (repo:quant), e.g.
-# mistralai/Ministral-3-8B-Instruct-2512-GGUF:Q4_K_M: better answers, about half
-# as fast, needs LLM_MEM_LIMIT=9g. LLM_THREADS caps the CPU cores it uses.
+# AI_TEXT_TEMPERATURE=0.3, AI_TIMEOUT_MS=600000, AI_STARTUP_TIMEOUT_MS=600000.
+# Ministral 8B (default) writes texts fit to publish; on the busy test host it
+# generates ~2 tok/s (30–60 s per message, 2–4 min for the texts) and uses
+# ~4.5 GB. LLM_HF_MODEL picks another GGUF (repo:quant), e.g.
+# mistralai/Ministral-3-3B-Instruct-2512-GGUF:Q4_K_M: twice as fast, but poor
+# German in the texts. LLM_THREADS: more than 4 threads is slower on a shared
+# host (the threads wait for each other).
 #
 # Migrations run in the worker on every start; bot and web wait for it.
 services:
@@ -52,21 +55,28 @@ services:
   llm:
     image: ghcr.io/ggml-org/llama.cpp:server-b9191
     # A shared host: cap memory and cores so the model cannot starve the rest.
-    mem_limit: ${LLM_MEM_LIMIT:-5g}
+    mem_limit: ${LLM_MEM_LIMIT:-7g}
+    # CPU priority over the other containers while the model answers (it is
+    # idle otherwise): doubles the generation speed on the busy test host.
+    cpu_shares: ${LLM_CPU_SHARES:-8192}
     command:
       - -hf
-      - ${LLM_HF_MODEL:-mistralai/Ministral-3-3B-Instruct-2512-GGUF:Q4_K_M}
+      - ${LLM_HF_MODEL:-mistralai/Ministral-3-8B-Instruct-2512-GGUF:Q4_K_M}
       - -t
       - ${LLM_THREADS:-4}
       - --no-mmproj
       - --alias
       - local
       # Three slots, so interpret, texts and Meetup calls each keep their
-      # prompt cache.
+      # prompt cache; 2730 tokens each (the longest call, a text change, needs
+      # ~2000).
       - -np
       - '3'
       - -c
-      - '12288'
+      - '8192'
+      # HTTP timeout above AI_TIMEOUT_MS, so the client's limit is the one.
+      - --timeout
+      - '900'
       - --jinja
       - --no-ui
     environment:
@@ -132,6 +142,8 @@ services:
       AI_TEXT_TEMPERATURE: ${AI_TEXT_TEMPERATURE:-}
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-20000}
       AI_STARTUP_TIMEOUT_MS: ${AI_STARTUP_TIMEOUT_MS:-120000}
+      # Quick follow-up DMs are read as one message.
+      DM_MERGE_MS: ${DM_MERGE_MS:-3000}
       # Channels (empty credentials = copy helper)
       WORDPRESS_URL: ${WORDPRESS_URL:-http://localhost:8081}
       WORDPRESS_USERNAME: ${WORDPRESS_USERNAME:-}
