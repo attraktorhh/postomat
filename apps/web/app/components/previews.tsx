@@ -8,7 +8,7 @@ export function ChannelPreviews({ view }: { view: PostView }) {
   const banner4x5 = bannerSrc(view.post.id, '4x5', view.bannerIds['4x5']);
   const banner16x9 = bannerSrc(view.post.id, '16x9', view.bannerIds['16x9']);
   const ig = p.instagram && (
-    <div className="overflow-hidden rounded-lg border border-[var(--border)]">
+    <div className="overflow-hidden rounded-xl border border-border bg-surface">
       <div className="px-3 py-2 text-sm font-semibold">attraktor_org</div>
       {view.hasBanner && (
         <img src={banner4x5} alt="Banner 4:5" className="block w-full" />
@@ -17,12 +17,12 @@ export function ChannelPreviews({ view }: { view: PostView }) {
     </div>
   );
   const meetup = p.meetup && (
-    <div className="overflow-hidden rounded-lg border border-[var(--border)]">
+    <div className="overflow-hidden rounded-xl border border-border bg-surface">
       {view.hasBanner && (
         <img src={banner16x9} alt="Banner 16:9" className="block w-full" />
       )}
       <div className="grid gap-1 p-3 text-sm">
-        <span className="text-xs font-semibold uppercase text-[var(--muted)]">
+        <span className="text-xs font-semibold uppercase text-muted">
           {p.meetup.find((f) => f.key === 'date')?.value} ·{' '}
           {p.meetup.find((f) => f.key === 'time')?.value}
         </span>
@@ -34,7 +34,7 @@ export function ChannelPreviews({ view }: { view: PostView }) {
     </div>
   );
   const website = p.website && (
-    <article className="rounded-lg border border-[var(--border)] p-3 text-sm">
+    <article className="rounded-xl border border-border bg-surface p-3 text-sm">
       {view.hasBanner && (
         <img
           src={banner16x9}
@@ -51,13 +51,13 @@ export function ChannelPreviews({ view }: { view: PostView }) {
     </article>
   );
   const wiki = p.wiki && (
-    <div className="rounded-lg border border-[var(--border)] p-3 text-sm">
+    <div className="rounded-xl border border-border bg-surface p-3 text-sm">
       <b>{p.wiki.title}</b>
       <pre className="pm-pre mt-2 text-xs">{p.wiki.text}</pre>
     </div>
   );
   const facebook = p.facebook && (
-    <div className="pm-pre rounded-lg border border-[var(--border)] p-3 text-sm">
+    <div className="pm-pre rounded-xl border border-border bg-surface p-3 text-sm">
       {p.facebook}
     </div>
   );

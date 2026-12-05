@@ -1,19 +1,19 @@
 import {
   Form,
-  Link,
+  NavLink,
   useActionData,
   useLoaderData,
   useNavigation,
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { Alert, Button } from '@heroui/react';
 import { CHANNELS, type ChannelId } from '@postomat/core';
 import { COPY_IMAGE_FORMAT } from '@postomat/channel-copy';
 import { CHANNEL_NAMES } from '@postomat/templates';
 import {
   getChannel,
   isDbId,
+  getPost,
   setChannelLink,
   skipChannel,
 } from '@postomat/workflow';
@@ -26,6 +26,13 @@ import { Shell } from '../components/shell';
 import { CopyFields } from '../components/copy-button';
 import { ChannelStatus } from '../components/status';
 import { bannerSrc } from '../urls';
+import {
+  ActionResultNotice,
+  Notice,
+  PageHeader,
+  Section,
+  PendingButton,
+} from '../components/ui';
 
 /**
  * Copy helper for every channel in copy mode: Meetup, Instagram, Facebook and
@@ -75,12 +82,17 @@ export async function action({ request, params }: ActionFunctionArgs) {
   if (!row || row.mode !== 'copy')
     return { error: `${CHANNEL_NAMES[channel]} ist kein Kopier-Kanal.` };
   try {
+    const author = `@${(await getPost(deps.db, id)).authorUsername}`;
     if (parsed.data.intent === 'skip') {
       await skipChannel(deps, id, channel, user.username);
-      return { ok: 'Übersprungen.' };
+      return {
+        ok: `${CHANNEL_NAMES[channel]} ausgelassen. ${author} wird nicht informiert.`,
+      };
     }
     await setChannelLink(deps, id, channel, parsed.data.url, user.username);
-    return { ok: 'Link eingetragen.' };
+    return {
+      ok: `Link gespeichert. Er steht auf der Karte in #medienteam und geht an ${author}.`,
+    };
   } catch (e) {
     return { error: actionError(e) };
   }
@@ -95,17 +107,16 @@ export default function CopyHelper() {
   const ch = view.channels.find((c) => c.channel === channel);
   const format = COPY_IMAGE_FORMAT[channel];
   const others = view.channels.filter((c) => c.mode === 'copy');
+  const back = { to: `/redaktion/${view.post.id}`, label: view.post.title };
   if (!ch || ch.mode !== 'copy') {
     return (
       <Shell user={user}>
-        <Link to={`/redaktion/${view.post.id}`} className="text-sm underline">
-          ← {view.post.title}
-        </Link>
-        <p>
+        <PageHeader title={TITLES[channel]} back={back} />
+        <Notice status="default">
           {!ch || ch.mode === 'off'
             ? 'Dieser Kanal ist für den Beitrag aus.'
             : 'Dieser Kanal wird automatisch veröffentlicht. Den Stand siehst du auf der Beitragsseite.'}
-        </p>
+        </Notice>
       </Shell>
     );
   }
@@ -122,130 +133,139 @@ export default function CopyHelper() {
     : '';
   return (
     <Shell user={user}>
-      <Link to={`/redaktion/${view.post.id}`} className="text-sm underline">
-        ← {view.post.title}
-      </Link>
-      <nav className="flex flex-wrap gap-3 text-sm">
-        {others.map((o) => (
-          <Link
-            key={o.channel}
-            to={`/redaktion/${view.post.id}/${o.channel}`}
-            className={
-              o.channel === channel ? 'font-semibold underline' : 'underline'
-            }
-          >
-            {o.name}
-          </Link>
-        ))}
-      </nav>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold">{TITLES[channel]}</h1>
-        {channel === 'meetup' && (
-          <a
-            className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm text-[var(--accent-foreground)]"
-            href={view.meetupGroupUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Meetup öffnen ↗
-          </a>
+      <PageHeader
+        title={TITLES[channel]}
+        back={back}
+        status={<ChannelStatus status={ch.status} channel={ch.channel} />}
+      >
+        {others.length > 1 && (
+          <nav aria-label="Kopier-Kanäle" className="flex flex-wrap gap-1">
+            {others.map((o) => (
+              <NavLink
+                key={o.channel}
+                to={`/redaktion/${view.post.id}/${o.channel}`}
+                className={({ isActive }) =>
+                  `inline-flex min-h-10 items-center rounded-full px-3 text-meta font-medium md:min-h-9 ${
+                    isActive
+                      ? 'bg-accent/10 text-accent-text'
+                      : 'text-muted hover:bg-default hover:text-foreground'
+                  }`
+                }
+              >
+                {o.name}
+              </NavLink>
+            ))}
+          </nav>
         )}
-      </div>
-      {channel === 'meetup' && (
-        <p className="text-sm text-[var(--muted)]">
-          Tipp: In Meetup „Event kopieren“ beim letzten ähnlichen Event wählen,
-          dann nur die Felder unten ersetzen.
-        </p>
-      )}
-      {result && 'error' in result && result.error && (
-        <Alert status="danger">
-          <Alert.Content>
-            <Alert.Description>{result.error}</Alert.Description>
-          </Alert.Content>
-        </Alert>
-      )}
-      {result && 'ok' in result && result.ok && (
-        <Alert status="success">
-          <Alert.Content>
-            <Alert.Description>{result.ok}</Alert.Description>
-          </Alert.Content>
-        </Alert>
-      )}
-      <CopyFields fields={ch.copyFields} />
-      <div className="grid grid-cols-1 items-center gap-2 rounded-md border border-[var(--border)] p-2 sm:grid-cols-[8rem_1fr_auto]">
-        <b className="text-sm">Bild</b>
-        <img
-          src={bannerSrc(view.post.id, format, view.bannerIds[format])}
-          alt={`Banner ${format}`}
-          className="w-32 rounded"
-        />
-        <a
-          href={bannerSrc(view.post.id, format, view.bannerIds[format], true)}
-          className="rounded-md border border-[var(--border)] px-3 py-1 text-sm"
-        >
-          {channel === 'meetup' ? 'Laden' : 'Bild laden'}
-        </a>
-      </div>
+      </PageHeader>
 
-      <div className="grid gap-2 rounded-lg border border-[var(--accent)] p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <ChannelStatus status={ch.status} channel={ch.channel} />
-          {ch.url && (
+      <Section
+        title="1. Felder kopieren"
+        description={
+          channel === 'meetup'
+            ? 'Nichts wird automatisch gepostet – du legst das Event selbst an. Tipp: In Meetup „Event kopieren“ beim letzten ähnlichen Event wählen, dann nur die Felder unten ersetzen.'
+            : `Nichts wird automatisch gepostet – du postest selbst (${CHANNEL_NAMES[channel]}).`
+        }
+        actions={
+          channel === 'meetup' ? (
             <a
-              href={ch.url}
-              className="font-semibold underline [overflow-wrap:anywhere]"
+              className="button button--secondary inline-flex items-center"
+              href={view.meetupGroupUrl}
               target="_blank"
               rel="noreferrer"
             >
-              {ch.url}
+              Meetup öffnen ↗
             </a>
-          )}
+          ) : undefined
+        }
+      >
+        <CopyFields fields={ch.copyFields} />
+        <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-2 rounded-xl border border-border p-3 sm:grid-cols-[8rem_minmax(0,1fr)_auto]">
+          <b className="text-sm">Bild</b>
+          <img
+            src={bannerSrc(view.post.id, format, view.bannerIds[format])}
+            alt={`Banner ${format}`}
+            className="w-32 rounded-lg"
+          />
+          <a
+            href={bannerSrc(view.post.id, format, view.bannerIds[format], true)}
+            className="button button--secondary button--sm inline-flex items-center"
+          >
+            Bild herunterladen
+          </a>
         </div>
+      </Section>
+
+      <Section
+        id="link"
+        title="2. Link eintragen"
+        description={`Der Link erscheint auf der Karte in #medienteam und geht an @${view.post.authorUsername}.`}
+        className="border border-accent/40"
+      >
+        {ch.url && (
+          <a
+            href={ch.url}
+            className="pm-link font-semibold"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {ch.url}
+          </a>
+        )}
         {channel === 'meetup' &&
           ch.status === 'erledigt' &&
           ch.linkedVia === 'ical' && (
-            <span className="text-sm text-[var(--muted)]">
+            <span className="text-meta text-muted">
               Im iCal-Feed von Meetup erkannt (Titel + Datum passen) ·{' '}
               {linkedAt}
             </span>
           )}
         {channel === 'meetup' && ch.status === 'kopieren' && (
-          <span className="text-sm text-[var(--muted)]">
-            Warte auf das Event im iCal-Feed …
+          <span className="text-meta text-muted">
+            Postomat erkennt das Event automatisch im Meetup-iCal-Feed, sobald
+            du es angelegt hast – oder trag den Link selbst ein.
           </span>
         )}
         {!approved ? (
-          <span className="text-sm text-[var(--muted)]">
-            Link eintragen und Überspringen gehen erst nach der Freigabe.
-          </span>
+          <Notice status="default">
+            Link eintragen und Auslassen gehen erst nach der Freigabe.
+          </Notice>
         ) : ch.status === 'uebersprungen' ? null : done ? (
           <details className="text-sm">
-            <summary className="cursor-pointer text-[var(--muted)]">
+            {/* py-2.5: 40px touch target */}
+            <summary className="cursor-pointer py-2.5 text-muted">
               Link ändern
             </summary>
-            <LinkForm
-              channel={channel}
-              pending={busy('link')}
-              defaultValue={ch.url ?? ''}
-            />
+            <div className="pt-2">
+              <LinkForm
+                channel={channel}
+                pending={busy('link')}
+                defaultValue={ch.url ?? ''}
+              />
+            </div>
           </details>
         ) : (
-          <>
+          <div className="grid gap-3">
             <LinkForm channel={channel} pending={busy('link')} />
-            <Form method="post">
+            <Form method="post" className="border-t border-border pt-3">
               <input type="hidden" name="intent" value="skip" />
-              <Button
+              <PendingButton
                 type="submit"
                 size="sm"
                 variant="tertiary"
                 isPending={busy('skip')}
               >
-                Überspringen
-              </Button>
+                {CHANNEL_NAMES[channel]} auslassen
+              </PendingButton>
+              <p className="mt-1 text-meta text-muted">
+                Der Kanal gilt als erledigt, ohne Post. @
+                {view.post.authorUsername} wird nicht informiert.
+              </p>
             </Form>
-          </>
+          </div>
         )}
-      </div>
+        <ActionResultNotice result={result} />
+      </Section>
     </Shell>
   );
 }
@@ -273,14 +293,19 @@ function LinkForm({
         defaultValue={defaultValue}
         placeholder={
           channel === 'meetup'
-            ? 'Link zum Meetup-Event eintragen'
+            ? 'Link zum Meetup-Event einfügen'
             : `Link zum ${CHANNEL_NAMES[channel]}-Post einfügen`
         }
-        className="min-w-0 flex-1 rounded-md border border-[var(--border)] px-2 py-1 text-sm"
+        className="pm-input flex-1 basis-56"
       />
-      <Button type="submit" size="sm" variant="primary" isPending={pending}>
-        Link eintragen
-      </Button>
+      <PendingButton
+        type="submit"
+        size="sm"
+        variant="primary"
+        isPending={pending}
+      >
+        Link speichern
+      </PendingButton>
     </Form>
   );
 }

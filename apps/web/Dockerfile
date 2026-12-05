@@ -33,6 +33,8 @@ WORKDIR /app
 COPY --from=deps /app ./
 COPY --from=build /out ./packages
 COPY --from=build /app/apps/web/build ./apps/web/build
+# Own Express server: trusts X-Forwarded-* from the reverse proxy (see server.mjs).
+COPY --from=build /app/apps/web/server.mjs ./apps/web/server.mjs
 ENV PORT=3000
 COPY postomat.config.json ./
 ENV POSTOMAT_CONFIG=/app/postomat.config.json
@@ -40,4 +42,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 USER node
 WORKDIR /app/apps/web
-CMD ["node_modules/.bin/react-router-serve", "build/server/index.js"]
+CMD ["node", "server.mjs", "build/server/index.js"]
