@@ -12,14 +12,20 @@ export function actionError(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Success text after a web approval, naming the real auto channels. */
-export function approvedText(auto: ChannelId[]): string {
+/** "Website und Wiki": channel names for running text. */
+export function channelList(channels: ChannelId[]): string {
+  const names = channels.map((c) => CHANNEL_NAMES[c]);
+  return names.length > 1
+    ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`
+    : (names[0] ?? '');
+}
+
+/**
+ * Success text after a web approval: what goes public now (the real auto
+ * channels), what the reviewer still posts, and that @author is told.
+ */
+export function approvedText(auto: ChannelId[], author: string): string {
   if (!auto.length)
-    return 'Freigegeben. Alle Kanäle sind Kopier-Kanäle – trag die Links in der Kopierhilfe ein.';
-  const names = auto.map((c) => CHANNEL_NAMES[c]);
-  const list =
-    names.length > 1
-      ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`
-      : names[0];
-  return `Freigegeben. ${list} ${names.length > 1 ? 'werden' : 'wird'} jetzt veröffentlicht.`;
+    return `Freigegeben. Alle Kanäle postest du selbst – trag die Links in der Kopierhilfe ein. @${author} bekommt sie per DM.`;
+  return `Freigegeben. ${channelList(auto)} ${auto.length > 1 ? 'gehen' : 'geht'} jetzt öffentlich online. @${author} bekommt die Links per DM, sobald es online ist.`;
 }

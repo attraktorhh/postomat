@@ -93,8 +93,16 @@ export function Shell({
 export function LogoutButton() {
   return (
     <form method="post" action="/auth/logout" className="inline">
-      <Button type="submit" size="sm" variant="ghost">
-        Abmelden
+      {/* Ends the Keycloak session too (end-session redirect). */}
+      <Button
+        type="submit"
+        size="sm"
+        variant="ghost"
+        aria-label="Abmelden (Postomat und Attraktor-Login)"
+      >
+        <span title="Meldet dich bei Postomat und beim Attraktor-Login ab">
+          Abmelden
+        </span>
       </Button>
     </form>
   );

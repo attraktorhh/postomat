@@ -51,6 +51,8 @@ export function ErrorBoundary() {
   const error = useRouteError();
   const forbidden = isRouteErrorResponse(error) && error.status === 403;
   const notFound = isRouteErrorResponse(error) && error.status === 404;
+  // e.g. a form POST the server refused (stale page, origin check)
+  const badRequest = isRouteErrorResponse(error) && error.status === 400;
   // A 403 with a specific reason ("nur fürs Medienteam", "nicht dein
   // Beitrag") shows that reason; the plain one means "no Postomat group".
   const reason =
@@ -61,7 +63,9 @@ export function ErrorBoundary() {
     ? 'Kein Zugang'
     : notFound
       ? 'Nicht gefunden'
-      : 'Fehler';
+      : badRequest
+        ? 'Formular konnte nicht gesendet werden'
+        : 'Etwas ist schiefgelaufen';
   return (
     <div className="min-h-screen">
       <header className="border-b border-border bg-surface">
@@ -87,9 +91,11 @@ export function ErrorBoundary() {
                 ? 'Dein Attraktor-Login gehört zu keiner Postomat-Gruppe (mitglieder, medienteam, postomat-admin). Frag das Medienteam, wenn das nicht stimmt.'
                 : notFound && !ownMessage(error.data)
                   ? 'Diese Seite gibt es nicht. Vielleicht ist der Link veraltet.'
-                  : isRouteErrorResponse(error)
-                    ? String(error.data)
-                    : 'Da ist etwas schiefgegangen.'}
+                  : badRequest
+                    ? 'Lade die Seite neu und versuch es noch einmal. Wenn es bleibt, sag dem Medienteam Bescheid.'
+                    : isRouteErrorResponse(error) && ownMessage(error.data)
+                      ? String(error.data)
+                      : 'Lade die Seite neu – wenn es bleibt, sag dem Medienteam Bescheid.'}
           </p>
           <div className="flex flex-wrap items-center gap-3">
             {/* Without any Postomat group "/" throws the same 403 again. */}

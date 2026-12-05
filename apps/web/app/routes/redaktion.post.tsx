@@ -16,7 +16,7 @@ import {
   isEditable,
   type BannerColor,
 } from '@postomat/core';
-import { THREAD } from '@postomat/templates';
+import { CHANNEL_NAMES, THREAD } from '@postomat/templates';
 import {
   approvePost,
   askMember,
@@ -39,7 +39,7 @@ import {
   skipChannel,
 } from '@postomat/workflow';
 import { requireUser } from '../server/auth.server';
-import { actionError, approvedText } from '../server/errors';
+import { actionError, approvedText, channelList } from '../server/errors';
 import { getDeps } from '../server/deps.server';
 import { formFields, parseForm, postActionSchema } from '../server/forms';
 import { loadPostView, type ChannelView } from '../server/views.server';
@@ -96,6 +96,8 @@ export async function action({ request, params }: ActionFunctionArgs) {
   );
   if (!parsed.success) return { error: parsed.error };
   const a = parsed.data;
+  // Result texts name who was told: "@lena ist per DM informiert".
+  const authorOf = async () => (await getPost(deps.db, id)).authorUsername;
   try {
     switch (a.intent) {
       case 'save_text': {
@@ -110,7 +112,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
           { textDe: a.textDe, textEn: a.textEn, fields },
           user.username,
         );
-        return { ok: 'Gespeichert.' };
+        return {
+          ok: `${CHANNEL_NAMES[a.channel]}-Text gespeichert. Veröffentlicht wird erst nach der Freigabe.`,
+        };
       }
       case 'banner_color':
         await setBannerColor(deps, id, a.color, user.username);
@@ -118,13 +122,17 @@ export async function action({ request, params }: ActionFunctionArgs) {
         // preview after this request already shows the new colour. The
         // queued worker job then finds the banner current and skips.
         await renderBanners(deps, await getPost(deps.db, id));
-        return { ok: 'Banner-Farbe gespeichert.' };
+        return {
+          ok: 'Banner-Farbe gespeichert. Im Thread der Karte erscheint das neue Banner mit der nächsten Version.',
+        };
       case 'meetup_category':
         await setMeetupCategory(deps, id, a.category, user.username);
         return { ok: 'Meetup-Kategorie gespeichert.' };
       case 'consent':
         await setPhotoConsent(deps, id, a.photoId, a.consent, user.username);
-        return { ok: 'Einwilligung gespeichert.' };
+        return {
+          ok: 'Einwilligung gespeichert, die Checks sind aktualisiert.',
+        };
       case 'facts':
         await editFacts(
           deps,
@@ -132,7 +140,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
           { endTime: a.endTime, isWorkshop: a.isWorkshop },
           user.username,
         );
-        return { ok: 'Angaben gespeichert.' };
+        return {
+          ok: 'Angaben gespeichert. Banner und – vor der Freigabe – die KI-Texte werden automatisch angepasst.',
+        };
       case 'approve': {
         // The version the reviewer saw; a newer version on the server makes
         // the approval "outdated" instead of approving unseen text.
@@ -148,7 +158,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
           const auto = (await getChannels(deps.db, id))
             .filter((c) => c.mode === 'auto')
             .map((c) => c.channel);
-          return { ok: approvedText(auto) };
+          return { ok: approvedText(auto, await authorOf()) };
         }
         if (d.kind === 'self_approval') return { error: THREAD.selfApproval };
         if (d.kind === 'blocked')
@@ -161,37 +171,64 @@ export async function action({ request, params }: ActionFunctionArgs) {
           };
         return { error: 'Der Beitrag kann gerade nicht freigegeben werden.' };
       }
-      case 'request_change':
+      case 'request_change': {
         await requestChange(deps, id, user.username, a.comment, {
           via: 'web',
         });
-        return { ok: 'Änderung angefragt.' };
-      case 'resubmit':
-        await resubmit(deps, id, user.username);
-        return { ok: 'Neue Version zur Freigabe gestellt.' };
-      case 'discard':
+        const author = await authorOf();
+        return {
+          ok:
+            author === user.username
+              ? 'Zurück in Bearbeitung. Der Hinweis steht im Thread der Karte.'
+              : `Zurück in Bearbeitung. @${author} ist per DM informiert, der Hinweis steht im Thread der Karte.`,
+        };
+      }
+      case 'resubmit': {
+        const post = await resubmit(deps, id, user.username);
+        return {
+          ok: `v${post.version} steht zur Freigabe – im Thread der Karte steht „Neue Version“. Jetzt kann jemand aus dem Medienteam freigeben.`,
+        };
+      }
+      case 'discard': {
         await discardPost(deps, id, user.username);
-        return { ok: 'Verworfen.' };
+        const author = await authorOf();
+        return {
+          ok:
+            author === user.username
+              ? 'Verworfen. Nichts wird veröffentlicht.'
+              : `Verworfen. Nichts wird veröffentlicht, @${author} ist per DM informiert.`,
+        };
+      }
       case 'ask':
         await askMember(deps, id, a.question, user.username);
-        return { ok: 'Rückfrage ist unterwegs.' };
+        return { ok: `Frage ist per DM an @${await authorOf()} unterwegs.` };
       case 'retry':
         await retryChannel(deps, id, a.channel, user.username);
-        return { ok: 'Wird erneut versucht …' };
+        return {
+          ok: `Postomat versucht erneut, auf ${CHANNEL_NAMES[a.channel]} zu veröffentlichen …`,
+        };
       case 'retry_texts':
         await retryTexts(deps, id, user.username);
-        return { ok: 'Texte werden neu erstellt …' };
+        return {
+          ok: 'Die KI schreibt die Texte neu … Lade die Seite gleich neu.',
+        };
       case 'suggestion':
         await resolveSuggestedFacts(deps, id, a.apply, user.username);
         return {
-          ok: a.apply ? 'Änderungen übernommen.' : 'Vorschlag verworfen.',
+          ok: a.apply
+            ? 'Angaben übernommen. Banner und Texte werden automatisch angepasst.'
+            : 'Vorschlag ignoriert – die Angaben bleiben, wie sie sind.',
         };
       case 'link':
         await setChannelLink(deps, id, a.channel, a.url, user.username);
-        return { ok: 'Link eingetragen.' };
+        return {
+          ok: `Link gespeichert. Er steht auf der Karte in #medienteam und geht an @${await authorOf()}.`,
+        };
       case 'skip':
         await skipChannel(deps, id, a.channel, user.username);
-        return { ok: 'Übersprungen.' };
+        return {
+          ok: `${CHANNEL_NAMES[a.channel]} ausgelassen. @${await authorOf()} wird nicht informiert.`,
+        };
     }
   } catch (e) {
     return { error: actionError(e) };
@@ -314,10 +351,15 @@ function ChannelEditor({
         </label>
       )}
       {editable && (
-        <div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <PendingButton type="submit" variant="primary" isPending={saving}>
             {ch.name}-Text speichern
           </PendingButton>
+          <span className="text-meta text-muted">
+            {ch.mode === 'auto'
+              ? 'Postomat veröffentlicht diesen Text nach der Freigabe.'
+              : 'Kopiervorlage – nach der Freigabe postest du ihn selbst.'}
+          </span>
         </div>
       )}
       <ResultFor
@@ -369,9 +411,9 @@ function ChannelStatusRows({
                 </a>
               ) : c.status === 'kopieren' ? (
                 c.channel === 'meetup' ? (
-                  'Warte auf das Event im iCal-Feed …'
+                  'Postomat erkennt das Event im Meetup-iCal-Feed, sobald du es angelegt hast – oder trag den Link selbst ein.'
                 ) : (
-                  'Kopiervorlage – Link nach dem Posten eintragen'
+                  'Postest du selbst – danach den Link in der Kopierhilfe eintragen.'
                 )
               ) : (
                 <span className={c.error ? 'text-danger-text' : ''}>
@@ -397,7 +439,7 @@ function ChannelStatusRows({
                     variant="secondary"
                     isPending={busy('retry', c.channel)}
                   >
-                    Erneut versuchen
+                    {c.name} erneut veröffentlichen
                   </PendingButton>
                 </Form>
               )}
@@ -411,7 +453,9 @@ function ChannelStatusRows({
                         : 'button--ghost'
                     }`}
                   >
-                    Kopierhilfe
+                    {c.status === 'kopieren'
+                      ? `Kopierhilfe: ${c.name} selbst posten`
+                      : 'Kopierhilfe'}
                   </Link>
                 )}
             </span>
@@ -456,6 +500,13 @@ export default function RedaktionPost() {
     !!meetupCh && (editable || meetupCh.status === 'kopieren');
   const isAuthor = p.authorUsername === user.username;
   const failedChecks = view.checks.filter((c) => !c.ok).length;
+  const author = `@${p.authorUsername}`;
+  const autoNames = channelList(
+    active.filter((c) => c.mode === 'auto').map((c) => c.channel),
+  );
+  const copyNames = channelList(
+    active.filter((c) => c.mode === 'copy').map((c) => c.channel),
+  );
   // Results whose form vanished with the status change go to the decision card.
   const formKeys = (keys: string[]) =>
     keys.filter((k) => resultSlot(k, p.status) === 'form');
@@ -511,8 +562,21 @@ export default function RedaktionPost() {
                   isDisabled={isAuthor || nav.state !== 'idle'}
                   isPending={busy('approve')}
                 >
-                  Freigeben
+                  Freigeben und veröffentlichen
                 </PendingButton>
+                <p className="mt-2 text-meta text-muted">
+                  {isAuthor
+                    ? 'Eigener Beitrag – jemand anderes aus dem Medienteam muss freigeben.'
+                    : [
+                        autoNames &&
+                          `${autoNames} ${autoNames.includes(' und ') ? 'gehen' : 'geht'} sofort öffentlich online.`,
+                        copyNames &&
+                          `${copyNames} postest du danach selbst (Kopierhilfe).`,
+                        `${author} bekommt die Links per DM.`,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                </p>
               </Form>
             )}
             {p.status === 'aenderung_gewuenscht' && (
@@ -528,6 +592,12 @@ export default function RedaktionPost() {
                 >
                   Erneut zur Freigabe (v{p.version + 1})
                 </PendingButton>
+                <p className="mt-2 text-meta text-muted">
+                  Stellt die Änderungen als v{p.version + 1} wieder zur
+                  Freigabe. Im Thread der Karte erscheint „Neue Version“, dann
+                  kann jemand aus dem Medienteam freigeben. {author} wird nicht
+                  benachrichtigt.
+                </p>
               </Form>
             )}
             <ResultFor
@@ -538,17 +608,28 @@ export default function RedaktionPost() {
             {formVisible('request_change', p.status) && (
               <Form
                 method="post"
-                className="grid gap-2 border-t border-border pt-3"
+                className="grid grid-cols-[minmax(0,1fr)] gap-2 border-t border-border pt-3"
               >
                 <input type="hidden" name="intent" value="request_change" />
+                <h3 className="text-sm font-semibold">
+                  Änderung nötig – Freigabe stoppen
+                </h3>
+                <p id="comment-help" className="text-meta text-muted">
+                  Der Beitrag geht zurück in Bearbeitung (Status „Änderung
+                  gewünscht“). Das Medienteam ändert ihn hier und stellt ihn
+                  erneut zur Freigabe. Die KI ändert nichts.
+                </p>
                 <label htmlFor="comment" className="text-sm font-medium">
-                  Änderung wünschen
+                  {isAuthor
+                    ? 'Hinweis (optional) – steht im Thread der Karte'
+                    : `Nachricht (optional) – geht per DM an ${author} und in den Thread der Karte`}
                 </label>
                 <TextArea
                   id="comment"
                   name="comment"
                   rows={2}
-                  placeholder="Was soll sich ändern? (optional)"
+                  aria-describedby="comment-help"
+                  placeholder="z. B. Uhrzeit stimmt nicht, bitte prüfen"
                   className="w-full"
                 />
                 <PendingButton
@@ -558,7 +639,9 @@ export default function RedaktionPost() {
                   isPending={busy('request_change')}
                   isDisabled={nav.state !== 'idle'}
                 >
-                  Änderung anfragen
+                  {isAuthor
+                    ? 'Zurück in Bearbeitung'
+                    : `Zurück in Bearbeitung & ${author} informieren`}
                 </PendingButton>
                 <ResultFor
                   keys={formKeys(['request_change'])}
@@ -587,7 +670,8 @@ export default function RedaktionPost() {
                     check={{
                       ok: false,
                       level: 'block',
-                      label: 'Eigener Beitrag – jemand anderes muss freigeben',
+                      label:
+                        'Eigener Beitrag – jemand anderes aus dem Medienteam muss freigeben',
                     }}
                   />
                 )}
@@ -598,19 +682,21 @@ export default function RedaktionPost() {
           {formVisible('ask', p.status) && (
             <Section
               id="rueckfrage"
-              title="Rückfrage ans Mitglied"
-              description="Kommt per Matrix-DM."
+              title={`Frage an ${author}`}
+              description={`Geht als Matrix-DM von @postomat an ${author}, mit deinem Namen. Die Antwort erscheint hier im Verlauf und im Thread der Karte. Findet die KI darin neue Angaben, kannst du sie übernehmen.`}
             >
               {p.pendingQuestion && (
-                <Quote label="Offene Rückfrage">{p.pendingQuestion}</Quote>
+                <Quote label={`Offene Frage an ${author} – noch keine Antwort`}>
+                  {p.pendingQuestion}
+                </Quote>
               )}
               <Form method="post" className="grid gap-2" ref={askForm}>
                 <input type="hidden" name="intent" value="ask" />
                 <TextArea
                   name="question"
                   rows={2}
-                  placeholder={`Frage an @${p.authorUsername} (kommt per Matrix-DM)`}
-                  aria-label="Rückfrage"
+                  placeholder="z. B. Bis wann geht der Workshop?"
+                  aria-label={`Frage an ${author}`}
                   className="w-full"
                 />
                 <PendingButton
@@ -620,7 +706,7 @@ export default function RedaktionPost() {
                   isPending={busy('ask')}
                   isDisabled={nav.state !== 'idle'}
                 >
-                  Rückfrage ans Mitglied
+                  Frage an {author} senden
                 </PendingButton>
                 <ResultFor
                   keys={formKeys(['ask'])}
@@ -631,7 +717,11 @@ export default function RedaktionPost() {
             </Section>
           )}
 
-          <Section id="verlauf" title="Verlauf">
+          <Section
+            id="verlauf"
+            title="Verlauf"
+            description="Alles, was mit dem Beitrag passiert ist – nur hier sichtbar."
+          >
             <ol className="grid gap-2 text-sm">
               {view.history.map((h) => (
                 <li key={h.id} className="grid">
@@ -657,10 +747,14 @@ export default function RedaktionPost() {
           {(p.note || (p.pendingQuestion && !open)) && (
             <div className="grid gap-2">
               {p.note && (
-                <Quote label={`Notiz von @${p.authorUsername}`}>{p.note}</Quote>
+                <Quote label={`Notiz von ${author} ans Medienteam`}>
+                  {p.note}
+                </Quote>
               )}
               {p.pendingQuestion && !open && (
-                <Quote label="Offene Rückfrage">{p.pendingQuestion}</Quote>
+                <Quote label={`Offene Frage an ${author} – noch keine Antwort`}>
+                  {p.pendingQuestion}
+                </Quote>
               )}
             </div>
           )}
@@ -677,13 +771,15 @@ export default function RedaktionPost() {
                       variant="outline"
                       isPending={busy('retry_texts')}
                     >
-                      Erneut versuchen
+                      KI-Texte erneut erstellen
                     </PendingButton>
                   </Form>
                 )
               }
             >
-              Texte konnten nicht erstellt werden (KI nicht erreichbar).
+              Die KI konnte die Texte nicht schreiben (nicht erreichbar).{' '}
+              {author} wurde per DM informiert. Von Hand geänderte Texte bleiben
+              beim erneuten Versuch erhalten.
             </Notice>
           )}
           {p.textsOutdated && editable && (
@@ -698,13 +794,14 @@ export default function RedaktionPost() {
                     variant="outline"
                     isPending={busy('retry_texts')}
                   >
-                    Jetzt neu erstellen
+                    KI-Texte jetzt neu schreiben
                   </PendingButton>
                 </Form>
               }
             >
-              Die Texte werden an die geänderten Angaben angepasst. Lade die
-              Seite gleich neu.
+              Die Angaben haben sich geändert – die KI passt die Texte an. Von
+              Hand geänderte Texte bleiben und werden markiert. Lade die Seite
+              gleich neu.
             </Notice>
           )}
           <ResultFor keys={['retry_texts']} last={last} result={result} />
@@ -712,7 +809,8 @@ export default function RedaktionPost() {
           {p.suggestedFacts && editable && (
             <Section
               id="vorschlag"
-              title={`Vorschlag aus der Antwort von @${p.authorUsername}`}
+              title={`Die KI hat in der Antwort von ${author} neue Angaben gefunden`}
+              description="Übernehmen ändert die Angaben; Banner und Texte werden automatisch angepasst. Ignorieren lässt alles, wie es ist."
               className="border border-warning/60"
             >
               <ul className="list-inside list-disc text-body">
@@ -731,7 +829,7 @@ export default function RedaktionPost() {
                   isPending={busy('suggestion', 'yes', 'apply')}
                   isDisabled={nav.state !== 'idle'}
                 >
-                  Übernehmen
+                  Angaben übernehmen
                 </PendingButton>
                 <PendingButton
                   type="submit"
@@ -742,7 +840,7 @@ export default function RedaktionPost() {
                   isPending={busy('suggestion', 'no', 'apply')}
                   isDisabled={nav.state !== 'idle'}
                 >
-                  Verwerfen
+                  Vorschlag ignorieren
                 </PendingButton>
               </Form>
             </Section>
@@ -760,7 +858,7 @@ export default function RedaktionPost() {
             title="Texte"
             description={
               editable
-                ? 'Pro Kanal bearbeiten und speichern.'
+                ? 'Pro Kanal bearbeiten und speichern. Veröffentlicht wird erst nach der Freigabe. Von Hand geänderte Texte überschreibt die KI nicht.'
                 : 'Nach der Freigabe nicht mehr änderbar.'
             }
             actions={
@@ -825,13 +923,13 @@ export default function RedaktionPost() {
                   href={bannerSrc(p.id, '4x5', view.bannerIds['4x5'], true)}
                   className="button button--ghost button--sm inline-flex items-center"
                 >
-                  4:5 laden
+                  Banner 4:5 herunterladen
                 </a>
                 <a
                   href={bannerSrc(p.id, '16x9', view.bannerIds['16x9'], true)}
                   className="button button--ghost button--sm inline-flex items-center"
                 >
-                  16:9 laden
+                  Banner 16:9 herunterladen
                 </a>
               </div>
             }
@@ -852,7 +950,11 @@ export default function RedaktionPost() {
               <div className="grid min-w-0 content-start gap-4">
                 <div className="grid gap-2">
                   <span className="text-sm font-medium" id="swatch-label">
-                    Bild-Vorlage
+                    Banner-Farbe
+                  </span>
+                  <span className="text-meta text-muted">
+                    Ändert das Banner sofort hier; im Thread der Karte erscheint
+                    es mit der nächsten Version.
                   </span>
                   <div
                     className="flex flex-wrap gap-2"
@@ -907,7 +1009,7 @@ export default function RedaktionPost() {
                         htmlFor={`consent-${ph.id}`}
                         className="grid min-w-0 flex-1 basis-40 gap-1 text-sm font-medium"
                       >
-                        Foto-Einwilligung
+                        Einwilligung der abgebildeten Personen
                         <select
                           id={`consent-${ph.id}`}
                           name="consent"
@@ -928,10 +1030,14 @@ export default function RedaktionPost() {
                           variant="secondary"
                           isPending={busy('consent', String(ph.id), 'photoId')}
                         >
-                          Speichern
+                          Einwilligung speichern
                         </PendingButton>
                       )}
                     </div>
+                    <p className="text-meta text-muted">
+                      Nur „frei verwendbar“ erlaubt die Freigabe – sonst
+                      blockiert der Foto-Check.
+                    </p>
                     <ResultFor
                       keys={[`consent:${ph.id}`]}
                       last={last}
@@ -973,10 +1079,13 @@ export default function RedaktionPost() {
                         variant="secondary"
                         isPending={busy('meetup_category')}
                       >
-                        Speichern
+                        Kategorie speichern
                       </PendingButton>
                     )}
                   </div>
+                  <p className="text-meta text-muted">
+                    Für das Meetup-Event, das du über die Kopierhilfe anlegst.
+                  </p>
                   <ResultFor
                     keys={['meetup_category']}
                     last={last}
@@ -1011,16 +1120,20 @@ export default function RedaktionPost() {
                         defaultChecked={!!p.facts.isWorkshop}
                         className="h-4 w-4 accent-accent"
                       />
-                      Workshop (Kategorie „Workshops“)
+                      Workshop (zusätzlich Website-Kategorie „Workshops“)
                     </label>
                     <PendingButton
                       type="submit"
                       variant="secondary"
                       isPending={busy('facts')}
                     >
-                      Speichern
+                      Angaben speichern
                     </PendingButton>
                   </div>
+                  <p className="text-meta text-muted">
+                    Banner und – vor der Freigabe – die KI-Texte werden
+                    automatisch angepasst. {author} wird nicht benachrichtigt.
+                  </p>
                   <ResultFor keys={['facts']} last={last} result={result} />
                 </Form>
               )}
@@ -1030,7 +1143,11 @@ export default function RedaktionPost() {
           <Section
             id="vorschau"
             title="Vorschau"
-            description="So erscheint der Beitrag in den Kanälen."
+            description={
+              approvedPhase
+                ? 'So erscheint der Beitrag in den Kanälen.'
+                : 'So würde der Beitrag in den Kanälen aussehen (noch nicht veröffentlicht).'
+            }
           >
             <ChannelPreviews view={view} />
           </Section>
@@ -1040,13 +1157,20 @@ export default function RedaktionPost() {
               id="gefahr"
               title="Gefahrenzone"
               tone="danger"
-              description="Verworfene Beiträge werden nicht veröffentlicht."
+              description={
+                isAuthor
+                  ? 'Der Beitrag wird nicht veröffentlicht. Die Karte in #medienteam zeigt 🔴 Verworfen. Lässt sich nicht rückgängig machen.'
+                  : `Der Beitrag wird nicht veröffentlicht. Die Karte in #medienteam zeigt 🔴 Verworfen, ${author} bekommt eine kurze DM. Lässt sich nicht rückgängig machen.`
+              }
             >
               <Form
                 method="post"
                 onSubmit={(e) =>
-                  !window.confirm('Beitrag wirklich verwerfen?') &&
-                  e.preventDefault()
+                  !window.confirm(
+                    isAuthor
+                      ? `„${p.title}“ verwerfen? Das lässt sich nicht rückgängig machen.`
+                      : `„${p.title}“ verwerfen? ${author} wird per DM informiert. Das lässt sich nicht rückgängig machen.`,
+                  ) && e.preventDefault()
                 }
               >
                 <input type="hidden" name="intent" value="discard" />
@@ -1056,7 +1180,7 @@ export default function RedaktionPost() {
                   isPending={busy('discard')}
                   isDisabled={nav.state !== 'idle'}
                 >
-                  Verwerfen
+                  Beitrag verwerfen
                 </PendingButton>
               </Form>
               <ResultFor

@@ -13,6 +13,7 @@ import { CHANNEL_NAMES } from '@postomat/templates';
 import {
   getChannel,
   isDbId,
+  getPost,
   setChannelLink,
   skipChannel,
 } from '@postomat/workflow';
@@ -81,12 +82,17 @@ export async function action({ request, params }: ActionFunctionArgs) {
   if (!row || row.mode !== 'copy')
     return { error: `${CHANNEL_NAMES[channel]} ist kein Kopier-Kanal.` };
   try {
+    const author = `@${(await getPost(deps.db, id)).authorUsername}`;
     if (parsed.data.intent === 'skip') {
       await skipChannel(deps, id, channel, user.username);
-      return { ok: 'Übersprungen.' };
+      return {
+        ok: `${CHANNEL_NAMES[channel]} ausgelassen. ${author} wird nicht informiert.`,
+      };
     }
     await setChannelLink(deps, id, channel, parsed.data.url, user.username);
-    return { ok: 'Link eingetragen.' };
+    return {
+      ok: `Link gespeichert. Er steht auf der Karte in #medienteam und geht an ${author}.`,
+    };
   } catch (e) {
     return { error: actionError(e) };
   }
@@ -157,8 +163,8 @@ export default function CopyHelper() {
         title="1. Felder kopieren"
         description={
           channel === 'meetup'
-            ? 'Tipp: In Meetup „Event kopieren“ beim letzten ähnlichen Event wählen, dann nur die Felder unten ersetzen.'
-            : undefined
+            ? 'Nichts wird automatisch gepostet – du legst das Event selbst an. Tipp: In Meetup „Event kopieren“ beim letzten ähnlichen Event wählen, dann nur die Felder unten ersetzen.'
+            : `Nichts wird automatisch gepostet – du postest selbst auf ${CHANNEL_NAMES[channel]}.`
         }
         actions={
           channel === 'meetup' ? (
@@ -185,7 +191,7 @@ export default function CopyHelper() {
             href={bannerSrc(view.post.id, format, view.bannerIds[format], true)}
             className="button button--secondary button--sm inline-flex items-center"
           >
-            {channel === 'meetup' ? 'Laden' : 'Bild laden'}
+            Bild herunterladen
           </a>
         </div>
       </Section>
@@ -193,6 +199,7 @@ export default function CopyHelper() {
       <Section
         id="link"
         title="2. Link eintragen"
+        description={`Der Link erscheint auf der Karte in #medienteam und geht an @${view.post.authorUsername}.`}
         className="border border-accent/40"
       >
         {ch.url && (
@@ -215,7 +222,8 @@ export default function CopyHelper() {
           )}
         {channel === 'meetup' && ch.status === 'kopieren' && (
           <span className="text-meta text-muted">
-            Warte auf das Event im iCal-Feed …
+            Postomat erkennt das Event automatisch im Meetup-iCal-Feed, sobald
+            du es angelegt hast – oder trag den Link selbst ein.
           </span>
         )}
         {!approved ? (
@@ -244,8 +252,12 @@ export default function CopyHelper() {
                 variant="tertiary"
                 isPending={busy('skip')}
               >
-                Überspringen
+                {CHANNEL_NAMES[channel]} auslassen
               </PendingButton>
+              <p className="mt-1 text-meta text-muted">
+                Der Kanal gilt als erledigt, ohne Post. @
+                {view.post.authorUsername} wird nicht informiert.
+              </p>
             </Form>
           </div>
         )}
@@ -278,7 +290,7 @@ function LinkForm({
         defaultValue={defaultValue}
         placeholder={
           channel === 'meetup'
-            ? 'Link zum Meetup-Event eintragen'
+            ? 'Link zum Meetup-Event einfügen'
             : `Link zum ${CHANNEL_NAMES[channel]}-Post einfügen`
         }
         className="pm-input flex-1 basis-56"
@@ -289,7 +301,7 @@ function LinkForm({
         variant="primary"
         isPending={pending}
       >
-        Link eintragen
+        Link speichern
       </PendingButton>
     </Form>
   );

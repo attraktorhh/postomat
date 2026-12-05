@@ -19,16 +19,19 @@ export async function loader({ request }: LoaderFunctionArgs) {
 function note(p: Awaited<ReturnType<typeof loader>>['posts'][number]): string {
   switch (p.status) {
     case 'sammeln':
-      return 'Entwurf – schick ihn im Chat mit „abschicken“ ab oder auf der Beitragsseite.';
+      return 'Entwurf – schick ihn im Chat mit @postomat („abschicken“) oder auf der Beitragsseite ab.';
     case 'zur_freigabe':
-    case 'aenderung_gewuenscht':
       return 'Das Medienteam schaut es sich an.';
+    case 'aenderung_gewuenscht':
+      return 'Das Medienteam passt den Beitrag noch an – du musst nichts tun.';
     case 'geplant':
       return `Freigegeben${p.approvedBy ? ` von @${p.approvedBy}` : ''}. Einige Kanäle folgen noch.`;
     case 'online':
       return `Online: ${p.onlineChannels.join(', ') || '–'}${p.approvedBy ? ` · freigegeben von @${p.approvedBy}` : ''}`;
     case 'verworfen':
-      return 'Das Medienteam hat den Beitrag nicht veröffentlicht. Frag gern im Chat nach.';
+      return p.discardedBy && p.discardedBy !== p.author
+        ? `Nicht veröffentlicht (verworfen von @${p.discardedBy}). Bei Fragen schreib @${p.discardedBy} in Matrix an.`
+        : 'Nicht veröffentlicht (verworfen).';
     default:
       return '';
   }

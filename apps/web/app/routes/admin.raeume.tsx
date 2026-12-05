@@ -151,7 +151,7 @@ export default function Raeume() {
             </ul>
             <div>
               <PendingButton type="submit" variant="primary" isPending={saving}>
-                Speichern
+                Räume speichern
               </PendingButton>
             </div>
             <ActionResultNotice result={result} />

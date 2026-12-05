@@ -94,13 +94,15 @@ describe('image caching', () => {
 });
 
 describe('approvedText', () => {
-  it('names the real auto channels', () => {
-    expect(approvedText(['wordpress', 'wiki'])).toBe(
-      'Freigegeben. Website und Wiki werden jetzt veröffentlicht.',
+  it('names the real auto channels and says the author is told', () => {
+    expect(approvedText(['wordpress', 'wiki'], 'lena')).toBe(
+      'Freigegeben. Website und Wiki gehen jetzt öffentlich online. @lena bekommt die Links per DM, sobald es online ist.',
     );
-    expect(approvedText(['wiki'])).toBe(
-      'Freigegeben. Wiki wird jetzt veröffentlicht.',
+    expect(approvedText(['wiki'], 'lena')).toBe(
+      'Freigegeben. Wiki geht jetzt öffentlich online. @lena bekommt die Links per DM, sobald es online ist.',
     );
-    expect(approvedText([])).toContain('Kopierhilfe');
+    expect(approvedText([], 'lena')).toBe(
+      'Freigegeben. Alle Kanäle postest du selbst – trag die Links in der Kopierhilfe ein. @lena bekommt sie per DM.',
+    );
   });
 });

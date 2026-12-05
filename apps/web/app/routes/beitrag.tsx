@@ -28,7 +28,7 @@ import {
 } from '../components/ui';
 
 const SUBMITTED_NOTE =
-  'Ist beim Medienteam 🙌 Wir melden uns im Chat, sobald es online ist.';
+  'Ist beim Medienteam 🙌 Fragen, Änderungswünsche und die Links bekommst du per DM von @postomat.';
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const { user, post, isAuthor } = await requirePostAccess(
@@ -109,13 +109,15 @@ export default function Beitrag() {
         <Section
           id="abschicken"
           title="Ans Medienteam schicken"
-          description="Texte ändern kann das Medienteam. Fehlt etwas Inhaltliches, schreib es einfach in die Notiz."
+          description="Das Medienteam prüft den Beitrag, passt bei Bedarf die Texte an und gibt ihn frei. Hat es Fragen oder Änderungswünsche, schreibt dir @postomat. Wenn er online ist, bekommst du die Links."
           className="border border-accent/40"
         >
           <Form method="post" className="grid gap-3">
             <label htmlFor="note" className="text-body">
               <b>Notiz fürs Medienteam</b>{' '}
-              <span className="text-muted">(optional)</span>
+              <span className="text-muted">
+                (optional) – steht auf der Karte in #medienteam
+              </span>
             </label>
             <TextArea
               id="note"
@@ -137,11 +139,15 @@ export default function Beitrag() {
           </Form>
         </Section>
       ) : (
-        p.note && <Quote label="Notiz">{p.note}</Quote>
+        p.note && <Quote label="Notiz fürs Medienteam">{p.note}</Quote>
       )}
       <Section
         title="Vorschau"
-        description="So erscheint der Beitrag in den Kanälen."
+        description={
+          p.status === 'geplant' || p.status === 'online'
+            ? 'So erscheint der Beitrag in den Kanälen.'
+            : 'So würde der Beitrag in den Kanälen aussehen (noch nicht veröffentlicht).'
+        }
       >
         <ChannelPreviews view={view} />
       </Section>

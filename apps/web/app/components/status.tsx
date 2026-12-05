@@ -167,10 +167,20 @@ export function ChannelStatus({
   );
 }
 
+/** How a channel goes out: Postomat publishes it, or you post it yourself. */
 export function ModeTape({ mode }: { mode: string }) {
+  const [label, title] =
+    mode === 'auto'
+      ? ['automatisch', 'Postomat veröffentlicht nach der Freigabe']
+      : mode === 'copy'
+        ? ['Kopiervorlage', 'Postest du nach der Freigabe selbst (Kopierhilfe)']
+        : ['aus', 'Wird nicht veröffentlicht'];
   return (
-    <span className="rounded bg-default px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase">
-      {mode === 'auto' ? 'auto' : mode === 'copy' ? 'kopieren' : 'aus'}
+    <span
+      title={title}
+      className="rounded bg-default px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase"
+    >
+      {label}
     </span>
   );
 }
@@ -185,17 +195,16 @@ export function CheckItem({
   return (
     <li className={`flex gap-2 ${check.ok ? '' : STATUS_TEXT[color]}`}>
       <span aria-hidden className={check.ok ? 'text-success-text' : ''}>
-        {check.ok ? '✓' : check.level === 'block' ? '⛔' : '!'}
+        {check.ok ? '✓' : check.level === 'block' ? '⛔' : '⚠️'}
       </span>
       <span>
-        <span className="sr-only">
-          {check.ok
-            ? 'OK: '
-            : check.level === 'block'
-              ? 'Blockiert: '
-              : 'Hinweis: '}
-        </span>
+        <span className="sr-only">{check.ok ? 'OK: ' : ''}</span>
         {check.label}
+        {!check.ok && (
+          <span className="text-meta">
+            {check.level === 'block' ? ' · blockiert Freigabe' : ' · Hinweis'}
+          </span>
+        )}
       </span>
     </li>
   );

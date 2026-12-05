@@ -290,6 +290,21 @@ export async function listMine(username: string) {
         .from(photos)
         .where(and(inArray(photos.postId, ids), eq(photos.kind, 'banner')))
     : [];
+  // Who discarded a post, so the member knows whom to ask.
+  const discardedIds = rows
+    .filter((p) => p.status === 'verworfen')
+    .map((p) => p.id);
+  const discards = discardedIds.length
+    ? await deps.db
+        .select({ postId: history.postId, actor: history.actor })
+        .from(history)
+        .where(
+          and(
+            inArray(history.postId, discardedIds),
+            eq(history.kind, 'discarded'),
+          ),
+        )
+    : [];
   return rows.map((p) => {
     const channels = allChannels.filter((c) => c.postId === p.id);
     const done = channels.filter(
@@ -313,6 +328,8 @@ export async function listMine(username: string) {
         p,
       )['4x5'],
       approvedBy: p.approvedBy,
+      author: p.authorUsername,
+      discardedBy: discards.find((d) => d.postId === p.id)?.actor ?? null,
     };
   });
 }
