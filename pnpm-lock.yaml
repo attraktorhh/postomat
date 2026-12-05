@@ -225,9 +225,6 @@ importers:
       '@react-router/node':
         specifier: ^7.14.2
         version: 7.18.6(react-router@7.18.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)
-      '@react-router/serve':
-        specifier: ^7.14.2
-        version: 7.18.6(react-router@7.18.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(supports-color@7.2.0)(typescript@6.0.3)
       isbot:
         specifier: ^4.4.0
         version: 4.4.0
@@ -14536,6 +14533,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
       - typescript
+    optional: true
 
   '@react-spectrum/color@3.2.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -16992,7 +16990,8 @@ snapshots:
 
   get-package-type@0.1.0: {}
 
-  get-port@5.1.1: {}
+  get-port@5.1.1:
+    optional: true
 
   get-proto@1.0.1:
     dependencies:

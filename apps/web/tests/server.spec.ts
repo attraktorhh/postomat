@@ -151,3 +151,30 @@ describe('production server without a trusted proxy', () => {
     expect(actionCalls).toHaveLength(0);
   });
 });
+
+describe('default trusted proxies', () => {
+  // Traefik reaches the container over a private Docker network. Anything
+  // public must never be trusted, or clients could spoof X-Forwarded-*.
+  const trusted = createServerApp({
+    build,
+    publicDir: '',
+    log: false,
+    mode: 'production',
+  }).get('trust proxy fn') as (addr: string, hop: number) => boolean;
+
+  it.each([
+    '127.0.0.1',
+    '::1',
+    '10.0.1.2',
+    '172.18.0.3',
+    '192.168.1.1',
+    'fd00::1',
+  ])('trusts the private address %s', (addr) =>
+    expect(trusted(addr, 0)).toBe(true),
+  );
+
+  it.each(['203.0.113.5', '8.8.8.8', '2001:db8::1'])(
+    'does not trust the public address %s',
+    (addr) => expect(trusted(addr, 0)).toBe(false),
+  );
+});

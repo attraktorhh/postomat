@@ -6,7 +6,6 @@
   "private": true,
   "dependencies": {
     "@react-router/node": "^7.14.2",
-    "@react-router/serve": "^7.14.2",
     "isbot": "^4.4.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

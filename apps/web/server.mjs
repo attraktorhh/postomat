@@ -9,6 +9,7 @@
 // that connects directly from the internet cannot spoof them.
 //
 // Usage: node server.mjs [build/server/index.js]   (PORT, default 3000; HOST)
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequestHandler } from '@react-router/express';
@@ -88,9 +89,10 @@ async function main() {
   }
 }
 
+// Compare real paths: Node resolves symlinks in import.meta.url but not in argv.
 if (
   process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
 ) {
   await main();
 }
