@@ -37,6 +37,7 @@ import {
   DM,
   dmFollowUp,
   dmRueckfrage,
+  THREAD,
 } from '@postomat/templates';
 import { isAiError } from '@postomat/ai';
 import type { WorkflowDeps } from './deps.ts';
@@ -152,7 +153,16 @@ export async function generateTexts(
       const status = old && old.mode === mode ? old.status : defaultStatus;
       await tx
         .insert(channelPosts)
-        .values({ postId, channel, mode, status: defaultStatus, ...d })
+        // updatedAt from the app clock like textsGeneratedAt below: the DB
+        // default (DB clock) can run ahead and mark fresh rows as hand-edited.
+        .values({
+          postId,
+          channel,
+          mode,
+          status: defaultStatus,
+          ...d,
+          updatedAt: new Date(),
+        })
         .onConflictDoUpdate({
           target: [channelPosts.postId, channelPosts.channel],
           set: {
@@ -402,13 +412,22 @@ export async function approvePost(
   return decision;
 }
 
-/** zur_freigabe → aenderung_gewuenscht (thread reply, ✏️ or web). Extra comments are just logged. */
+/**
+ * zur_freigabe → aenderung_gewuenscht (thread reply, ✏️ or web). On every path
+ * the card thread gets a note and the author a DM (unless they asked
+ * themselves). Extra comments while 🟠 are only logged.
+ *
+ * `via: 'thread'`: the comment is a reply in the card thread already, so the
+ * thread note does not repeat it.
+ */
 export async function requestChange(
   deps: WorkflowDeps,
   postId: number,
   actor: string,
   comment?: string,
+  opts: { via?: 'thread' | 'reaction' | 'web' } = {},
 ): Promise<boolean> {
+  comment = comment?.trim() || undefined;
   const changed = await deps.db.transaction(async (tx) => {
     const post = await getPost(tx, postId, true);
     const msg = comment
@@ -437,8 +456,23 @@ export async function requestChange(
     await addHistory(tx, postId, actor, 'change_requested', msg, { comment });
     return true;
   });
-  if (changed) await deps.queue.send('bot.card', { postId });
-  return changed;
+  if (!changed) return false;
+  const post = await getPost(deps.db, postId);
+  await deps.queue.send('bot.card', { postId });
+  await deps.queue.send('bot.thread', {
+    postId,
+    text: THREAD.changeRequested(
+      actor,
+      post.authorUsername,
+      opts.via === 'thread' ? undefined : comment,
+    ),
+  });
+  if (actor !== post.authorUsername)
+    await deps.queue.send('bot.dm', {
+      matrixUserId: post.authorMatrixId,
+      text: DM.changeRequested(post.facts.title || undefined, actor, comment),
+    });
+  return true;
 }
 
 /** "Erneut zur Freigabe (vN)": aenderung_gewuenscht → zur_freigabe with version + 1. */
@@ -471,14 +505,32 @@ export async function discardPost(
   postId: number,
   actor: string,
 ): Promise<void> {
-  const notifyCard = await deps.db.transaction(async (tx) => {
+  const p = await deps.db.transaction(async (tx) => {
     const p = await getPost(tx, postId, true);
     assertTransition(p.status, 'verworfen');
-    await updatePost(tx, postId, { status: 'verworfen' });
+    await updatePost(tx, postId, {
+      status: 'verworfen',
+      pendingQuestion: null,
+    });
     await addHistory(tx, postId, actor, 'discarded', 'verworfen');
-    return !!p.cardEventId;
+    // The author's chat must not keep editing (or answering questions about)
+    // a discarded post.
+    await tx
+      .update(conversations)
+      .set({ postId: null, state: null, updatedAt: new Date() })
+      .where(eq(conversations.postId, postId));
+    await tx
+      .update(conversations)
+      .set({ questionPostId: null, updatedAt: new Date() })
+      .where(eq(conversations.questionPostId, postId));
+    return p;
   });
-  if (notifyCard) await deps.queue.send('bot.card', { postId });
+  if (p.cardEventId) await deps.queue.send('bot.card', { postId });
+  if (actor !== p.authorUsername)
+    await deps.queue.send('bot.dm', {
+      matrixUserId: p.authorMatrixId,
+      text: DM.discarded(p.facts.title || undefined, actor),
+    });
 }
 
 /** Redaktion: save a channel text (DE/EN/fields). */

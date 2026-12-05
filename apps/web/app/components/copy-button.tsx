@@ -70,14 +70,14 @@ export function CopyFields({
       {fields.map((f) => (
         <div
           key={f.key}
-          className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 rounded-md border border-[var(--border)] p-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto]"
+          className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 rounded-xl border border-border p-3 sm:grid-cols-[8rem_minmax(0,1fr)_auto]"
         >
           <b className="text-sm">{f.label}</b>
           <span
             className="pm-pre min-w-0 text-sm"
             data-testid={`copy-${f.key}`}
           >
-            {f.value || <i className="text-[var(--muted)]">leer</i>}
+            {f.value || <i className="text-muted">leer</i>}
           </span>
           <CopyButton text={f.value} field={f.label} />
         </div>

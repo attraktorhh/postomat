@@ -124,15 +124,47 @@ describe('member and card messages', () => {
 
   it('shows the version once', () => {
     const body = card('zur_freigabe', 2).body;
-    expect(body.split('\n')[0]).toBe('Lötkurs · von @lena · v2 · Zur Freigabe');
+    expect(body.split('\n').slice(0, 2)).toEqual([
+      '🎉 Lötkurs',
+      '🟡 Zur Freigabe · v2 · von @lena',
+    ]);
+    expect(body.split('v2')).toHaveLength(2);
   });
 
   it('drops approval hints once the post is done', () => {
-    expect(card('zur_freigabe').body).toContain('👍 freigeben');
+    expect(card('zur_freigabe').body).toContain('👍 = freigeben');
     for (const s of ['online', 'verworfen'] as const) {
       const c = card(s);
       expect(c.body).not.toContain('👍');
-      expect(c.body).toContain('Im Browser ansehen ↗ http://x/r/1');
+      expect(c.body).toContain('➡️ Im Browser ansehen: http://x/r/1');
     }
+  });
+
+  it('escapes member and editor text in the card HTML', () => {
+    const evil = '<img src=x onerror=alert(1)>&"';
+    const { html } = renderCard({
+      title: evil,
+      authorUsername: 'lena<b>',
+      version: 1,
+      status: 'online',
+      type: 'event',
+      facts: { costs: evil },
+      instagramExcerpt: evil,
+      channels: [
+        {
+          channel: 'wordpress',
+          mode: 'auto',
+          status: 'veroeffentlicht',
+          url: 'https://x/"><script>',
+        },
+      ],
+      note: evil,
+      checks: [{ id: 'c', level: 'warn', ok: false, label: evil }],
+      editUrl: 'http://x/r/1',
+    });
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('lena<b>');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;&amp;&quot;');
   });
 });

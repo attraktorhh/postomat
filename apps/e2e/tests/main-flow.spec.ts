@@ -93,7 +93,7 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     expect(summary[1]).toContain('http://postomat.test/b/1');
     expect(summary[2]).toMatch(/banner-1\.png/);
     expect(summary[3]).toBe(
-      'Antworte „abschicken“ oder ergänze im Browser eine Notiz.',
+      'Antworte „abschicken“ oder ergänze im Browser eine Notiz fürs Medienteam.',
     );
     const [updated] = await h.db.db
       .select()
@@ -104,7 +104,7 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
 
   it('submits via "abschicken" and posts one card', async () => {
     expect(await h.dm(LENA, 'abschicken')).toEqual([
-      'Ist beim Medienteam 🙌 Ich melde mich, sobald es online ist.',
+      'Ist beim Medienteam 🙌 Fragen, Änderungswünsche und die Links bekommst du hier von mir.',
     ]);
     const cards = h.matrix
       .messages(ROOMS.medienteam)
@@ -112,13 +112,18 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     expect(cards).toHaveLength(1);
     cardId = cards[0].eventId;
     expect(h.card(cardId)).toContain(
-      'Lötkurs für Anfänger · von @lena · v1 · Zur Freigabe',
+      '🎉 Lötkurs für Anfänger\n🟡 Zur Freigabe · v1 · von @lena',
     );
     expect(h.card(cardId)).toContain(
       'Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €',
     );
     expect(h.card(cardId)).toContain(
-      'Website + Wiki: sofort · Meetup: Kopierhilfe · IG: Kopiervorlage · FB: Kopiervorlage',
+      [
+        'Kanäle:',
+        '• Website + Wiki: Postomat veröffentlicht bei Freigabe',
+        '• Meetup: selbst anlegen (Kopierhilfe)',
+        '• Instagram + Facebook: selbst posten (Kopiervorlage)',
+      ].join('\n'),
     );
     // banner in the card's thread
     expect(
@@ -139,19 +144,41 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
   });
 
   it('a thread reply requests a change; resubmit makes v2', async () => {
+    const dmsBefore = h.matrix.messages(ROOMS.dmLena).length;
     await h.threadReply(
       KAI,
       cardId,
       'Bitte noch erwähnen, dass Lötstationen da sind',
     );
     expect(h.card(cardId)).toContain('Änderung gewünscht');
+    // A second reply while 🟠 is only a comment: no new note, no new DM.
+    await h.threadReply(MIRA, cardId, 'Und die Uhrzeit prüfen');
+    await h.queue.drain();
+    // the reply is already in the thread: exactly one note, not repeating it
+    expect(
+      h.matrix
+        .messages(ROOMS.medienteam, cardId)
+        .map((m) => m.body)
+        .filter((b) => b.startsWith('✏️')),
+    ).toEqual([
+      '✏️ Änderung gewünscht von @kai. @lena ist per DM informiert. Im Browser ändern und „Erneut zur Freigabe“ klicken.',
+    ]);
+    // the author learns what the team wants, and that there is nothing to do
+    expect(
+      h.matrix
+        .messages(ROOMS.dmLena)
+        .slice(dmsBefore)
+        .map((m) => m.body),
+    ).toEqual([
+      '✏️ @kai aus dem Medienteam möchte an „Lötkurs für Anfänger“ noch etwas ändern: „Bitte noch erwähnen, dass Lötstationen da sind“\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.',
+    ]);
     await h.react(MIRA, cardId, '👍🏽');
     expect(h.matrix.messages(ROOMS.medienteam, cardId).at(-1)?.body).toBe(
       'Bitte erst die neue Version zur Freigabe stellen.',
     );
     await resubmit(h.deps, 1, 'kai');
     await h.queue.drain();
-    expect(h.card(cardId)).toContain('v2 · Zur Freigabe');
+    expect(h.card(cardId)).toContain('🟡 Zur Freigabe · v2');
     const cards = h.matrix
       .messages(ROOMS.medienteam)
       .filter((m) => !m.opts.threadRoot && !m.opts.replaces);
@@ -246,7 +273,7 @@ describe('main flow: DM → approval → publish → Meetup → online', () => {
     await h.queue.drain();
     const [p] = await h.db.db.select().from(posts);
     expect(p.status).toBe('online');
-    expect(h.card(cardId)).toContain('· Online');
+    expect(h.card(cardId)).toContain('🟢 Online · v');
     expect(h.matrix.messages(ROOMS.dmLena).at(-1)?.body).toContain(
       'Instagram zu „Lötkurs für Anfänger“ ist da',
     );

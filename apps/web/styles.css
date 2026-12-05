@@ -3,17 +3,172 @@
 
 @source './app';
 
+/*
+ * Postomat design tokens
+ * ======================
+ * One set of tokens for the whole web app. Pages use these (or HeroUI
+ * component variants) – no one-off colours or font sizes per page.
+ *
+ * Colours (semantic → HeroUI token → Tailwind utility)
+ *   primary action     --accent   (Attraktor blue)  bg-accent / text-accent,  <Button variant="primary">
+ *   secondary action   --default                    <Button variant="secondary" | "outline">
+ *   success / online   --success                    text-success-text, <Chip color="success">
+ *   warning / to do    --warning                    text-warning-text, <Chip color="warning">
+ *   danger / destroy   --danger                     text-danger-text,  <Button variant="danger">
+ *   neutral / muted    --muted                      text-muted, <Chip color="default">
+ *   The *-text variants are the darker "soft foreground" mixes: use them for
+ *   coloured text on the page background (AA contrast), never the raw status
+ *   colour. Status → colour mapping lives only in app/components/status.tsx.
+ *
+ * Surfaces and borders (lowest → highest)
+ *   page          --background          bg-background
+ *   card          --surface             bg-surface    (HeroUI <Card>)
+ *   sunken/inset  --surface-secondary   bg-surface-secondary (notes, quoted text)
+ *   hairline      --border / --separator  border-border
+ *
+ * Type scale (font-size + line-height)
+ *   page title    text-title     1.5rem / 2rem, bold      (one h1 per page)
+ *   section title text-heading   1.0625rem / 1.5rem, semibold (h2 in sections)
+ *   body          text-body      0.9375rem / 1.5rem
+ *   meta          text-meta      0.8125rem / 1.25rem, muted (facts, hints, timestamps)
+ *   eyebrow       .pm-eyebrow    0.75rem uppercase, muted (small group labels)
+ *
+ * Spacing: Tailwind's 4 px scale. Page gutter 16 px (px-4), gap between
+ * sections 24 px (gap-6), inside a section 12 px (gap-3).
+ * Widths: max-w-page (48rem, reading pages) and max-w-page-wide (76rem,
+ * Redaktion). Touch targets ≥ 40 px on touch screens (see below).
+ */
+
 :root {
+  /* Attraktor palette: brand accents only (mint is the logo mark). */
   --pm-mint: #8ff0cf;
   --pm-blau: #3d7fc4;
   --pm-rot: #b8322b;
   --pm-hellblau: #a9cdea;
+
+  /* Light mode is the primary theme; form controls must not turn dark. */
+  color-scheme: light;
+}
+
+:root,
+[data-theme='light'] {
+  /* Primary action: a darker Attraktor blue so white text passes AA (5.3:1). */
+  --accent: #2f6aa8;
+  --accent-foreground: #ffffff;
+  --focus: #2f6aa8;
+  /* HeroUI's muted grey (#71717a) misses AA on chips, tabs and the page
+   * background (4.1–4.5:1); this one passes everywhere (≥ 5:1). */
+  --muted: #62626b;
+  /* Destructive buttons (Verwerfen): HeroUI's red gives white text only
+   * 3.5:1; this darker red passes AA (5.2:1). */
+  --danger: #cc2b28;
+  /* Calmer page background so white cards stand out. */
+  --background: oklch(0.975 0.004 250);
+}
+
+@theme inline {
+  --color-success-text: var(--success-soft-foreground);
+  --color-warning-text: var(--warning-soft-foreground);
+  --color-danger-text: var(--danger-soft-foreground);
+  --color-accent-text: var(--accent);
+  --color-brand-mint: var(--pm-mint);
+
+  --text-title: 1.5rem;
+  --text-title--line-height: 2rem;
+  --text-title--font-weight: 700;
+  --text-heading: 1.0625rem;
+  --text-heading--line-height: 1.5rem;
+  --text-heading--font-weight: 600;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.25rem;
+
+  --container-page: 48rem;
+  --container-page-wide: 76rem;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Inter, system-ui, sans-serif;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  overflow-x: hidden;
+}
+
+/* Visible focus ring on our own links and native controls. */
+a:focus-visible,
+summary:focus-visible,
+.pm-input:focus-visible,
+.pm-swatch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Touch targets: HeroUI's small buttons (36 px) and tabs (32 px) are too
+ * small on phones; we want ≥ 40 px. */
+@media (pointer: coarse), (max-width: 767px) {
+  .button,
+  .button--sm,
+  .tabs__tab {
+    min-height: 2.5rem;
+  }
+}
+
+/* Full-width buttons with long labels („Frage an @… senden“): wrap the text
+ * instead of HeroUI's nowrap + fixed height, which spills out of the button. */
+.button.pm-wrap {
+  white-space: normal;
+  height: auto;
+  min-height: 2.5rem;
+  padding-block: 0.5rem;
+  text-align: center;
+}
+.button--lg.pm-wrap {
+  min-height: 3rem;
+}
+
+.pm-eyebrow {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Inline text link: accent colour, underlined, wraps long URLs. */
+.pm-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.pm-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Native input/select styled like HeroUI fields (used where HeroUI has no
+ * uncontrolled equivalent that keeps the plain form `name`). */
+.pm-input {
+  min-height: 2.5rem;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--field-radius, 0.75rem);
+  border: 1px solid var(--border);
+  background: var(--field-background, var(--surface));
+  color: var(--field-foreground, var(--foreground));
+  padding: 0.375rem 0.75rem;
+  font-size: var(--text-body);
+}
+.pm-input:disabled {
+  opacity: var(--disabled-opacity, 0.5);
+  cursor: not-allowed;
 }
 
 .pm-pre {

@@ -1,14 +1,21 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`Matrix messages > renders the card 1`] = `
-"Lötkurs für Anfänger · von @lena · v1 · Zur Freigabe
-Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €
+"🎉 Lötkurs für Anfänger
+🟡 Zur Freigabe · v1 · von @lena
+📅 Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €
 IG: „Lust auf „Lötkurs für Anfänger“? 🔥“
-Website + Wiki: sofort · Meetup: Kopierhilfe · IG: Kopiervorlage · FB: Kopiervorlage
-Notiz von @lena: „Lötstationen sind da, niemand muss etwas mitbringen.“
-✓ Datum in der Zukunft · ✓ Pflichtangaben vollständig · ✓ Foto frei verwendbar · ✓ EN-Text vorhanden · ✓ Titel ≤ 80 Zeichen
-👍 freigeben · im Thread antworten = Änderung · Im Browser bearbeiten ↗ http://localhost:3000/redaktion/1"
+Kanäle:
+• Website + Wiki: Postomat veröffentlicht bei Freigabe
+• Meetup: selbst anlegen (Kopierhilfe)
+• Instagram + Facebook: selbst posten (Kopiervorlage)
+💬 Notiz von @lena: „Lötstationen sind da, niemand muss etwas mitbringen.“
+✅ Alle 5 Prüfungen ok
+👍 = freigeben (Website und Wiki gehen sofort online) · ✏️ oder Antwort im Thread = zurück in Bearbeitung – die Antwort geht per DM an @lena
+➡️ Im Browser bearbeiten: http://localhost:3000/redaktion/1"
 `;
+
+exports[`Matrix messages > renders the card 2`] = `"<h4>🎉 Lötkurs für Anfänger</h4><p>🟡 <b>Zur Freigabe</b> · v1 · von @lena</p><p>📅 Event · Fr 11.12. · 18:00 · 8 Plätze · 5 €</p><blockquote><i>IG:</i> „Lust auf „Lötkurs für Anfänger“? 🔥“</blockquote><p><b>Kanäle</b></p><ul><li>Website + Wiki: Postomat veröffentlicht bei Freigabe</li><li>Meetup: selbst anlegen (Kopierhilfe)</li><li>Instagram + Facebook: selbst posten (Kopiervorlage)</li></ul><blockquote>💬 <b>Notiz von @lena:</b> „Lötstationen sind da, niemand muss etwas mitbringen.“</blockquote><p>✅ Alle 5 Prüfungen ok</p><p>👍 = freigeben (Website und Wiki gehen sofort online) · ✏️ oder Antwort im Thread = zurück in Bearbeitung – die Antwort geht per DM an @lena<br>➡️ <a href="http://localhost:3000/redaktion/1">Im Browser bearbeiten</a></p>"`;
 
 exports[`channel texts: AI body in the template frame > event drafts (DE + EN) per channel 1`] = `
 {

@@ -10,8 +10,10 @@ import {
 import {
   approvePost,
   askMember,
+  discardPost,
   editChannelText,
   editFacts,
+  requestChange,
   resolveSuggestedFacts,
   resubmit,
   retryTexts,
@@ -398,7 +400,7 @@ describe('scenarios', () => {
       'Gibt es eine Altersgrenze?',
     );
     expect(await h.dm(LENA, 'Ab 12 Jahren')).toEqual([
-      'Danke, ich gebe das ans Medienteam weiter.',
+      'Danke, deine Antwort steht jetzt beim Medienteam (im Thread der Karte).',
     ]);
     const log = await h.db.db
       .select()
@@ -416,6 +418,127 @@ describe('scenarios', () => {
     const [applied] = await h.db.db.select().from(posts);
     expect(applied.facts.audience).toBe('ab 12 Jahren');
     expect(applied.suggestedFacts).toBeNull();
+  });
+
+  describe('who is told about a change request or a discard', () => {
+    const NOTE =
+      '✏️ Änderung gewünscht von @kai: „Uhrzeit stimmt nicht“. @lena ist per DM informiert. Im Browser ändern und „Erneut zur Freigabe“ klicken.';
+    const DM_TEXT =
+      '✏️ @kai aus dem Medienteam möchte an „Lötkurs für Anfänger“ noch etwas ändern: „Uhrzeit stimmt nicht“\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.';
+    const threadTexts = (card: string) =>
+      h.matrix
+        .messages(ROOMS.medienteam, card)
+        .filter((m) => m.kind !== 'image')
+        .map((m) => m.body);
+
+    it('web: one thread note with the comment and one DM to the author', async () => {
+      await collectEvent(h);
+      await h.dm(LENA, 'abschicken');
+      const card = await cardOf(h);
+      const dmsBefore = h.matrix.messages(ROOMS.dmLena).length;
+      expect(
+        await requestChange(h.deps, 1, 'kai', ' Uhrzeit stimmt nicht ', {
+          via: 'web',
+        }),
+      ).toBe(true);
+      await h.queue.drain();
+      expect(threadTexts(card).filter((t) => t.startsWith('✏️'))).toEqual([
+        NOTE,
+      ]);
+      expect(
+        h.matrix
+          .messages(ROOMS.dmLena)
+          .slice(dmsBefore)
+          .map((m) => m.body),
+      ).toEqual([DM_TEXT]);
+      // further comments while 🟠: history only, nobody is told again
+      expect(
+        await requestChange(h.deps, 1, 'mira', 'Und das Datum?', {
+          via: 'web',
+        }),
+      ).toBe(false);
+      await h.queue.drain();
+      expect(threadTexts(card).filter((t) => t.startsWith('✏️'))).toHaveLength(
+        1,
+      );
+      expect(h.matrix.messages(ROOMS.dmLena).slice(dmsBefore)).toHaveLength(1);
+    });
+
+    it('✏️ reaction: one thread note and one DM, no double post', async () => {
+      await collectEvent(h);
+      await h.dm(LENA, 'abschicken');
+      const card = await cardOf(h);
+      const dmsBefore = h.matrix.messages(ROOMS.dmLena).length;
+      await h.react(KAI, card, '✏️');
+      await h.react(KAI, card, '✏️');
+      expect(threadTexts(card).filter((t) => t.startsWith('✏️'))).toEqual([
+        '✏️ Änderung gewünscht von @kai. @lena ist per DM informiert. Im Browser ändern und „Erneut zur Freigabe“ klicken.',
+      ]);
+      expect(
+        h.matrix
+          .messages(ROOMS.dmLena)
+          .slice(dmsBefore)
+          .map((m) => m.body),
+      ).toEqual([
+        '✏️ @kai aus dem Medienteam möchte an „Lötkurs für Anfänger“ noch etwas ändern.\nDu musst nichts tun – das Medienteam passt den Beitrag an und gibt ihn dann frei. Ich melde mich, wenn er online ist.',
+      ]);
+    });
+
+    it('no DM when the author requests the change themselves', async () => {
+      await collectEvent(h);
+      await h.dm(LENA, 'abschicken');
+      const card = await cardOf(h);
+      const dmsBefore = h.matrix.messages(ROOMS.dmLena).length;
+      await requestChange(h.deps, 1, 'lena', 'Doch 19 Uhr', { via: 'web' });
+      await h.queue.drain();
+      expect(h.matrix.messages(ROOMS.dmLena).slice(dmsBefore)).toHaveLength(0);
+      expect(threadTexts(card).at(-1)).toBe(
+        '✏️ Änderung gewünscht von @lena: „Doch 19 Uhr“. Im Browser ändern und „Erneut zur Freigabe“ klicken.',
+      );
+    });
+
+    it('discard by the Medienteam DMs the author and closes the open question', async () => {
+      await collectEvent(h);
+      await h.dm(LENA, 'abschicken');
+      await askMember(h.deps, 1, 'Bis wann geht der Kurs?', 'kai');
+      await h.queue.drain();
+      const dmsBefore = h.matrix.messages(ROOMS.dmLena).length;
+      await discardPost(h.deps, 1, 'kai');
+      await h.queue.drain();
+      expect(
+        h.matrix
+          .messages(ROOMS.dmLena)
+          .slice(dmsBefore)
+          .map((m) => m.body),
+      ).toEqual([
+        'Das Medienteam (@kai) hat „Lötkurs für Anfänger“ nicht veröffentlicht. Bei Fragen schreib @kai in Matrix an.',
+      ]);
+      const [conv] = await h.db.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.matrixUserId, LENA));
+      expect(conv.questionPostId).toBeNull();
+      const [p] = await h.db.db.select().from(posts);
+      expect(p.status).toBe('verworfen');
+      expect(p.pendingQuestion).toBeNull();
+    });
+
+    it('discarding a draft clears the chat that points at it', async () => {
+      await h.dm(LENA, 'Ich will am 11.12. einen Lötkurs machen');
+      const [before] = await h.db.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.matrixUserId, LENA));
+      expect(before.postId).toBe(1);
+      await discardPost(h.deps, 1, 'kai');
+      await h.queue.drain();
+      const [after] = await h.db.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.matrixUserId, LENA));
+      expect(after.postId).toBeNull();
+      expect(after.state).toBeNull();
+    });
   });
 
   it('✏️ requests a change and resubmit posts the v2 banner in the thread', async () => {
@@ -510,7 +633,7 @@ describe('scenarios', () => {
     const summary = await h.dm(LENA, 'nochmal');
     expect(summary[0]).toContain('Super, so schicke ich es ans Medienteam:');
     expect(await h.dm(LENA, 'passt, schick’s ab')).toEqual([
-      'Ist beim Medienteam 🙌 Ich melde mich, sobald es online ist.',
+      'Ist beim Medienteam 🙌 Fragen, Änderungswünsche und die Links bekommst du hier von mir.',
     ]);
   });
 
@@ -565,7 +688,7 @@ describe('scenarios', () => {
     const before = h.ai.calls.filter((c) => c.kind === 'texts').length;
     const r = await h.dm(LENA, 'Mach den Text bitte etwas lustiger');
     expect(r.at(-1)).toBe(
-      'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz.',
+      'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz fürs Medienteam.',
     );
     const texts = h.ai.calls.filter((c) => c.kind === 'texts');
     expect(texts).toHaveLength(before + 1);
@@ -591,7 +714,7 @@ describe('scenarios', () => {
     const texts = () => h.ai.calls.filter((c) => c.kind === 'texts');
     const before = texts().length;
     const adjusted =
-      'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz.';
+      'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz fürs Medienteam.';
 
     // "nein" with the criticism: the criticism is the wish.
     let r = await h.dm(LENA, 'Sounds terrible and has spelling/syntax issues');

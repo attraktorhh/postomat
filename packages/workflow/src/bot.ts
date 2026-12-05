@@ -545,7 +545,7 @@ export class BotService {
             localpart(sender),
             suggested,
           );
-          await this.say(roomId, DM.rueckfrageAck);
+          await this.say(roomId, DM.rueckfrageAck(!!question.cardEventId));
           return;
         }
         break;
@@ -870,11 +870,11 @@ export class BotService {
     if (!post) return;
     const actor = localpart(evt.sender);
     if (isPencil(evt.key)) {
-      if (
-        (await this.membership.isMedienteam(evt.sender)) &&
-        (await requestChange(this.deps, post.id, actor))
-      )
-        await this.thread(post, THREAD.changeRequested(actor));
+      // requestChange posts the thread note and DMs the author itself.
+      if (await this.membership.isMedienteam(evt.sender))
+        await requestChange(this.deps, post.id, actor, undefined, {
+          via: 'reaction',
+        });
       return;
     }
     if (!isThumbsUp(evt.key)) return;
@@ -923,8 +923,9 @@ export class BotService {
       post.status === 'zur_freigabe' ||
       post.status === 'aenderung_gewuenscht'
     ) {
-      if (await requestChange(this.deps, post.id, actor, evt.body.trim()))
-        await this.thread(post, THREAD.changeRequested(actor));
+      await requestChange(this.deps, post.id, actor, evt.body.trim(), {
+        via: 'thread',
+      });
     } else {
       await addHistory(
         this.deps.db,
