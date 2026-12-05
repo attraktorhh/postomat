@@ -24,7 +24,7 @@
           "build"
         ],
         "options": {
-          "command": "react-router-serve ./build/server/index.js",
+          "command": "node server.mjs build/server/index.js",
           "cwd": "apps/web"
         }
       }
@@ -38,9 +38,12 @@
     "@postomat/db": "workspace:*",
     "@postomat/templates": "workspace:*",
     "@postomat/workflow": "workspace:*",
+    "@react-router/express": "^7.18.6",
     "@react-router/node": "^7.14.2",
-    "@react-router/serve": "^7.14.2",
+    "compression": "^1.8.2",
+    "express": "^4.22.3",
     "isbot": "^4.4.0",
+    "morgan": "^1.12.1",
     "openid-client": "^6.9.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
