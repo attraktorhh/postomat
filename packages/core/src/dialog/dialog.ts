@@ -157,6 +157,9 @@ export const PHOTO_QUESTION_EVENT =
   'Hast du ein Foto dazu? Schick es einfach hier rein.';
 export const PHOTO_QUESTION_PROJEKT =
   'Schick mir bitte ein Foto davon. Für Projekte brauche ich mindestens eins.';
+/** "Hab keins" to the photo a Projekt needs: say why and what else is possible. */
+export const PHOTO_REQUIRED_PROJEKT =
+  'Ohne Foto kann ich ein Projekt leider nicht einreichen. Ein schnelles Handyfoto reicht: Schick mir ein Foto davon, wann du magst, dein Entwurf bleibt gespeichert. Oder schreib „abbrechen“.';
 
 const ORDER: Record<PostType, Array<FactKey | 'photo'>> = {
   event: [
@@ -511,8 +514,13 @@ export function advanceDialog(
       if (state.step !== 'review') return reask(state, NOT_UNDERSTOOD);
       return changeRequest(state, interp.instruction?.trim() || '', deps);
     case 'confirm_no':
+      // The next message is the wish ("die Rechtschreibung", "kürzer").
       if (state.step === 'review' && !state.expecting && !state.summaryPending)
-        return { state, replies: [REVIEW_NOT_YET], effects: [] };
+        return {
+          state: { ...state, awaitingTextChange: true },
+          replies: [REVIEW_NOT_YET],
+          effects: [],
+        };
       return skipOrDecline(state, intent);
     case 'decline_photo':
     case 'skip_optional':
@@ -587,7 +595,7 @@ function skipOrDecline(
   if (expecting === 'photo' || intent === 'decline_photo') {
     if (state.step === 'idle') return reask(state, NOT_UNDERSTOOD);
     if (state.type === 'projekt' && state.photoCount === 0)
-      return { state, replies: [PHOTO_QUESTION_PROJEKT], effects: [] };
+      return { state, replies: [PHOTO_REQUIRED_PROJEKT], effects: [] };
     if (expecting !== 'photo')
       // Declined early: don't ask for a photo later, keep the open question.
       return reask({ ...state, photoDeclined: true }, 'Okay, dann ohne Foto.');

@@ -40,6 +40,11 @@ export const envSchema = z.object({
     .min(0)
     .max(300)
     .default(300),
+  /**
+   * Text DMs from one member that arrive within this window, or while the bot
+   * still answers that member, are read as one message ("…ohne vor" + "Cloud").
+   */
+  DM_MERGE_MS: z.coerce.number().int().min(0).max(30000).default(3000),
 
   OIDC_ISSUER: z.string().default('http://localhost:8180/realms/attraktor'),
   OIDC_CLIENT_ID: z.string().default('postomat'),

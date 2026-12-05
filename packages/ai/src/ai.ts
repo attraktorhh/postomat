@@ -21,17 +21,22 @@ import {
   isAbortError,
 } from '@ai-sdk/provider-utils';
 import pRetry from 'p-retry';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 import {
   addDays,
   candidateSchema,
   CONSENT_ANSWERS,
+  dateEn,
   emptyAiFacts,
+  fullDateDe,
   INTENTS,
   interpretationSchema,
   localDateOf,
   localTimeOf,
   POST_TYPES,
+  timeRangeDe,
+  timeRangeEn,
   TIMEZONE,
   weekdayDe,
   weekdayOf,
@@ -165,7 +170,7 @@ Intents:
 - skip_optional: Will die gestellte (optionale) Frage überspringen ("weiter", "-", "egal", "weiß ich noch nicht").
 - confirm_submit: Will die gezeigte Zusammenfassung ans Medienteam schicken ("abschicken", "passt, schick's ab"; "ja" nur, wenn erwartet = submit).
 - confirm_yes / confirm_no: Ja/Nein auf eine offene Bestätigungsfrage (pendingConfirmation) oder eine Ja/Nein-Frage. Ist eine Bestätigungsfrage offen, ist jede Zustimmung confirm_yes ("jo", "weg damit", "klar, lösch es").
-- request_text_change: Will nur die Formulierung der Texte geändert haben (Ton, Länge, etwas erwähnen); instruction = was geändert werden soll. Ändert die Nachricht eine Angabe (Titel, Datum, Uhrzeit, Plätze, Kosten, Zielgruppe, Beschreibung), ist das provide_info mit den neuen facts.
+- request_text_change: Will nur die Formulierung der Texte geändert haben (Ton, Länge, etwas erwähnen) oder kritisiert sie ("klingt komisch", "Rechtschreibfehler", auch auf Englisch); instruction = was geändert werden soll. Ändert die Nachricht eine Angabe (Titel, Datum, Uhrzeit, Plätze, Kosten, Zielgruppe, Beschreibung), ist das provide_info mit den neuen facts.
 - note_for_team: Ein Hinweis fürs Medienteam, der keine Angabe ist; text = der Hinweis.
 - answer_rueckfrage: Antwort auf die offene Rückfrage des Medienteams (openRueckfrage). Enthält sie Angaben, trage sie zusätzlich in facts ein.
 - smalltalk_or_thanks: Begrüßung, Dank, Smalltalk.
@@ -179,6 +184,7 @@ Angaben (facts): Fülle nur Felder, die DIESE Nachricht nennt oder korrigiert, a
 - costs kurz auf Deutsch: "5 € fürs Material" → "5 € Material"; "umsonst"/"gratis"/"nein" auf die Kostenfrage → "kostenlos".
 - places: "max. 8 Leute" → 8.
 - title: kurzer Titel ohne Datum. description: 1–2 Sätze mit "du" – nur, wenn die Nachricht beschreibt, worum es geht, oder die Beschreibungsfrage beantwortet.
+- description und trickiest mit den Worten des Mitglieds: Tippfehler korrigieren, nichts dazudichten.
 - Antwortet die Nachricht direkt auf die gestellte Frage (expecting), ordne sie diesem Feld zu.
 type: "event" oder "projekt", wenn die Nachricht es erkennen lässt, sonst null.
 Nutze instruction und text nur für die genannten Intents, sonst null.`;
@@ -207,7 +213,7 @@ decline_photo: hat kein Foto oder will keins schicken
 skip_optional: überspringt die Frage ("weiter", "-", "egal", "weiß ich noch nicht")
 confirm_submit: will abschicken ("abschicken", "passt, schick's ab")
 confirm_yes, confirm_no: Ja oder Nein auf die offene Bestätigung
-request_text_change: will nur die Formulierung der Texte ändern; setze instruction
+request_text_change: will die Formulierung der Texte ändern oder kritisiert sie ("zu lang", "klingt komisch", "Rechtschreibfehler", auch auf Englisch); setze instruction
 note_for_team: Hinweis fürs Medienteam, keine Angabe; setze text
 answer_rueckfrage: Antwort auf die offene Rückfrage des Medienteams
 smalltalk_or_thanks: Gruß, Dank, Smalltalk
@@ -218,15 +224,15 @@ cmd_cancel: will den Entwurf verwerfen
 retry: "nochmal"
 unclear: nichts passt sicher
 
-Angaben, nur was DIESE Nachricht nennt, nichts erfinden:
+Angaben, nur was DIESE Nachricht nennt, nichts erfinden, nichts dazudichten:
 title: kurzer Titel ohne Datum
-description: 1–2 Sätze mit "du", worum es geht
+description: 1–2 Sätze, worum es geht, mit den Worten des Mitglieds
 date: YYYY-MM-DD, im Kalender nachsehen. "den Freitag danach" = 7 Tage nach dem bekannten Datum
 startTime, endTime: HH:MM ("18 Uhr" = 18:00; "18–21 Uhr" = 18:00 und 21:00)
 places: Zahl ("max. 8 Leute" = 8)
 costs: kurz, z. B. "5 € Material"; "umsonst", "gratis" = "kostenlos"
 audience: Zielgruppe
-trickiest: beim Projekt das Kniffligste
+trickiest: beim Projekt das Kniffligste, mit den Worten des Mitglieds (Tippfehler korrigieren, nichts ergänzen)
 isWorkshop: true, wenn Teilnehmende etwas lernen oder selbst machen
 type: event oder projekt, wenn erkennbar
 
@@ -238,17 +244,38 @@ Nachricht: Ich habe einen Roboterarm gebaut, der Kaffee einschenkt
 Erwartet: places. Nachricht: weiß ich noch nicht
 {"intent":"skip_optional"}
 Erwartet: consent. Nachricht: 2
-{"intent":"answer_consent","consent":"nicht_gefragt"}`;
+{"intent":"answer_consent","consent":"nicht_gefragt"}
+Erwartet: submit. Nachricht: Klingt hölzern und hat Tippfehler
+{"intent":"request_text_change","instruction":"flüssiger formulieren, Tippfehler korrigieren"}`;
 
 const COMPACT_TEXT_RULES = `${STYLE}
-Schreibe aus den Angaben:
-hookDe: Instagram-Hook auf Deutsch, eine Frage oder ein Ausruf, mit einem Emoji
-bodyDe: 2–3 kurze deutsche Sätze, Leser mit "du"/"ihr" ansprechen
-titleEn: English title
-bodyEn: 2–3 short English sentences
-shortEn: one English sentence, with date and time if given
-costsEn: only if costs are given, e.g. "€5 for material" or "free"
-Gibt es einen Änderungswunsch, setze ihn um und ändere die vorherigen Texte nur so weit, wie er es verlangt. Hinweise, die das Mitglied dort selbst nennt, darfst du übernehmen.`;
+Schreibe aus den Angaben die Texte für Instagram, Website und Meetup. Antworte nur mit JSON.
+- Nur reiner Text: kein Markdown, keine Sternchen.
+- Fehlt eine Angabe (Datum, Uhrzeit, Kosten), lass sie weg. Keine Platzhalter, nichts in eckigen Klammern, nichts erfinden.
+- Deutsch immer mit "du"/"ihr", nie "Sie". Kurze, einfache, fehlerfreie Sätze.
+- Ein Projekt hat ein Mitglied gebaut: kein Termin, keine Kosten. Erzähl, was es ist und was das Kniffligste daran war.
+hookDe: ein kurzer deutscher Satz (Frage oder Ausruf) mit einem Emoji
+bodyDe: 2–3 kurze deutsche Sätze
+titleEn: kurzer englischer Titel
+bodyEn: bodyDe auf Englisch
+shortEn: ein englischer Satz; bei Events mit Datum und Uhrzeit
+costsEn: die Kosten auf Englisch, z. B. "€5 for material" oder "free"
+Gibt es einen Änderungswunsch, setze ihn um und ändere die vorherigen Texte nur so weit, wie er es verlangt. Hinweise, die das Mitglied dort selbst nennt, darfst du übernehmen.
+
+Beispiele:
+Typ: event
+Titel: Nähmaschinen-Einführung
+Beschreibung: Wir zeigen dir, wie du die Nähmaschinen im Attraktor einfädelst und sicher benutzt.
+Datum: Mittwoch, 13.01.2027 (Wednesday, 13 Jan)
+Uhrzeit: 19 Uhr (7pm)
+Plätze: 6
+Kosten: kostenlos
+{"hookDe":"Nähen lernen im Attraktor? 🧵","bodyDe":"Bei der Nähmaschinen-Einführung zeigen wir dir, wie du unsere Maschinen einfädelst und sicher benutzt. Es gibt nur 6 Plätze, also meld dich schnell an!","titleEn":"Sewing Machine Introduction","bodyEn":"At the sewing machine introduction we show you how to thread and safely use our machines. There are only 6 spots, so sign up quickly!","shortEn":"Sewing machine introduction on Wednesday, 13 Jan, at 7pm.","costsEn":"free"}
+Typ: projekt
+Titel: Wetterstation
+Beschreibung: Eine Wetterstation auf dem Balkon, die Temperatur und Wind misst und die Werte ins WLAN schickt.
+Das Kniffligste: Das Gehäuse wasserdicht zu bekommen
+{"hookDe":"Wie wird das Wetter morgen? 🌦️","bodyDe":"Diese Wetterstation auf dem Balkon misst Temperatur und Wind und schickt die Werte ins WLAN. Am kniffligsten war es, das Gehäuse wasserdicht zu bekommen.","titleEn":"Weather Station","bodyEn":"This weather station on the balcony measures temperature and wind and sends the readings over WiFi. The trickiest part was making the case waterproof.","shortEn":"A balcony weather station that measures temperature and wind and sends the data over WiFi."}`;
 
 /** Answers that fit any question. */
 const ANYTIME: Intent[] = [
@@ -352,14 +379,17 @@ type CompactInterpretation = Partial<
   >
 > & { intent: Intent };
 
-const compactTextsSchema = z.object({
-  hookDe: z.string(),
-  bodyDe: z.string(),
-  titleEn: z.string(),
-  bodyEn: z.string(),
-  shortEn: z.string(),
-  costsEn: z.string().optional(),
-});
+/** costsEn only when there are costs: a small model fills every field it gets. */
+function compactTextsSchema(withCosts: boolean) {
+  const base = z.object({
+    hookDe: z.string(),
+    bodyDe: z.string(),
+    titleEn: z.string(),
+    bodyEn: z.string(),
+    shortEn: z.string(),
+  });
+  return withCosts ? base.extend({ costsEn: z.string() }) : base;
+}
 
 /** A value with no letter or digit ("?", "-", "") is no value. */
 const meaningful = (v: unknown) =>
@@ -428,21 +458,51 @@ function compactInterpretPrompt(
     .join('\n');
 }
 
+/**
+ * Facts as the reader sees them, with dates and times already written out in
+ * German and English, so a small model copies them instead of converting.
+ */
+function textFactLines(facts: PostFacts): string[] {
+  const f = facts;
+  const time = f.startTime
+    ? `${timeRangeDe(f.startTime, f.endTime)} (${timeRangeEn(f.startTime, f.endTime)})`
+    : undefined;
+  const rows: Array<[string, unknown]> = [
+    ['Titel', f.title],
+    ['Beschreibung', f.description],
+    [
+      'Datum',
+      f.date &&
+        `${weekdayDe(f.date)}, ${fullDateDe(f.date)} (${dateEn(f.date)})`,
+    ],
+    ['Uhrzeit', time],
+    ['Ort', f.location],
+    ['Plätze', f.places],
+    ['Kosten', f.costs],
+    ['Zielgruppe', f.audience],
+    ['Workshop', f.isWorkshop ? 'ja' : undefined],
+    ['Das Kniffligste', f.trickiest],
+  ];
+  return rows
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k}: ${String(v)}`);
+}
+
 function compactTextsPrompt(input: WriteTextsInput): string {
   const prev = input.previous;
   return [
     `Typ: ${input.type}`,
-    ...factLines(input.facts),
+    ...textFactLines(input.facts),
     ...(prev
       ? [
           'Vorherige Texte:',
-          ...factLines({
+          JSON.stringify({
             hookDe: prev.hookDe,
             bodyDe: prev.bodyDe,
             titleEn: prev.titleEn,
             bodyEn: prev.bodyEn,
             shortEn: prev.shortEn,
-            costsEn: prev.costsEn,
+            ...(prev.costsEn ? { costsEn: prev.costsEn } : {}),
           }),
         ]
       : []),
@@ -512,6 +572,34 @@ function checkTextLimits(texts: Record<string, unknown>): void {
     if (typeof v === 'string' && v.length > max)
       throw new AiError('schema', `AI texts: ${key} longer than ${max} chars`);
   }
+}
+
+/**
+ * "[Datum]", "{date}", "TBD", "XX:XX": a model that fills a gap with a
+ * placeholder instead of leaving it out. Fails the call, so it is tried once
+ * more.
+ */
+const PLACEHOLDER = /\[[^\]]*\]|\{[^}]*\}|\b(?:TBD|TBA)\b|\bXX\b/i;
+
+function checkNoPlaceholders(texts: Record<string, unknown>): void {
+  for (const [key, v] of Object.entries(texts))
+    if (typeof v === 'string' && PLACEHOLDER.test(v))
+      throw new AiError('schema', `AI texts: placeholder in ${key}`);
+}
+
+/**
+ * The channels show plain text: drops Markdown emphasis (**x**, *x*, __x__)
+ * but keeps a gender star (Teilnehmer*innen).
+ */
+export function plainText(v: string): string {
+  return v
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(
+      /(?<![\p{L}\p{N}*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\p{L}\p{N}*])/gu,
+      '$1',
+    )
+    .trim();
 }
 
 // ---------------------------------------------------------------- service
@@ -689,13 +777,17 @@ export function createAiService(
       return { choice: r.choice };
     },
     async writeTexts({ type, facts, instruction, previous }) {
+      const check = (v: Record<string, unknown>) => {
+        checkTextLimits(v);
+        checkNoPlaceholders(v);
+      };
       const r = compact
         ? await run(
             'texts',
-            { name: 'texts', schema: compactTextsSchema },
+            { name: 'texts', schema: compactTextsSchema(!!facts.costs) },
             COMPACT_TEXT_RULES,
             compactTextsPrompt({ type, facts, instruction, previous }),
-            { check: (v) => checkTextLimits(v) },
+            { check },
           )
         : await run(
             'texts',
@@ -709,16 +801,19 @@ Gibt es vorherigeTexte, ändere sie nur so weit, wie der Wunsch es verlangt.`,
               vorherigeTexte: previous ?? null,
               aenderungswunsch: instruction ?? null,
             }),
-            { check: (v) => checkTextLimits(v) },
+            { check },
           );
-      const t = (v: string | null | undefined) => v?.trim() ?? '';
+      const t = (v: unknown) => (typeof v === 'string' ? plainText(v) : '');
+      const costsEn = facts.costs
+        ? t((r as { costsEn?: unknown }).costsEn)
+        : '';
       const texts: AiTexts = {
         hookDe: t(r.hookDe),
         bodyDe: t(r.bodyDe),
         titleEn: t(r.titleEn),
         bodyEn: t(r.bodyEn),
         shortEn: t(r.shortEn),
-        ...(t(r.costsEn) ? { costsEn: t(r.costsEn) } : {}),
+        ...(costsEn ? { costsEn } : {}),
       };
       if (!texts.hookDe || !texts.bodyDe || !texts.bodyEn || !texts.titleEn)
         throw new AiError('schema', 'AI returned empty texts');
@@ -803,6 +898,19 @@ const jsonModeMiddleware: LanguageModelMiddleware = {
 };
 
 /**
+ * fetch without undici's own 300 s limits (headers, body). A local model on a
+ * busy CPU can take longer than that for the texts, and a non-streaming
+ * response sends its headers only when the answer is done. AI_TIMEOUT_MS
+ * (the AI SDK's abort signal) is the only limit.
+ */
+const noTimeoutDispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+const untimedFetch = ((input: string | URL, init?: RequestInit) =>
+  undiciFetch(input, {
+    ...(init as object),
+    dispatcher: noTimeoutDispatcher,
+  })) as unknown as typeof globalThis.fetch;
+
+/**
  * The AI SDK language model for `AI_PROVIDER`. `fetch` is for tests (records
  * the HTTP requests the provider package sends).
  */
@@ -811,10 +919,11 @@ export function languageModelFromEnv(
   opts: { fetch?: typeof globalThis.fetch } = {},
 ): LanguageModel {
   const { provider, model } = requireAiConfig(env);
+  const fetch = opts.fetch ?? untimedFetch;
   const common = {
     apiKey: env.AI_API_KEY,
     baseURL: env.AI_BASE_URL,
-    fetch: opts.fetch,
+    fetch,
   };
   switch (provider) {
     case 'openai':
@@ -830,7 +939,7 @@ export function languageModelFromEnv(
         name: 'postomat-llm',
         baseURL: env.AI_BASE_URL!,
         apiKey: env.AI_API_KEY,
-        fetch: opts.fetch,
+        fetch,
         supportsStructuredOutputs: jsonSchema,
       }).chatModel(model);
       // Local models often wrap JSON in a ```json fence: strip it (both modes).
