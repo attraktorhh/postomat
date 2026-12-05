@@ -77,6 +77,10 @@ services:
       # HTTP timeout above AI_TIMEOUT_MS, so the client's limit is the one.
       - --timeout
       - '900'
+      # Prompt cache in RAM (default 8 GiB, above mem_limit): our prompts are
+      # ~1500 tokens (~200 MB each with 8B), so 1 GiB keeps several.
+      - --cache-ram
+      - '1024'
       - --jinja
       - --no-ui
     environment:
