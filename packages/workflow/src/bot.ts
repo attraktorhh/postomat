@@ -98,6 +98,36 @@ export function loggableError(e: unknown): string {
   return frames ? `${head}\n${frames}` : head;
 }
 
+type MatrixMessage = Extract<MatrixIncoming, { kind: 'message' }>;
+/** A text message waiting in a sender's queue, with the parts merged into it. */
+type QueuedText = MatrixMessage & { mergedEventIds: string[] };
+
+/** Plain text outside threads: the only kind that is merged. */
+const isMergeableText = (evt: MatrixIncoming): evt is MatrixMessage =>
+  evt.kind === 'message' && evt.msgtype === 'm.text' && !evt.threadRoot;
+
+/**
+ * The answer to "Worum geht's?" / "Was war das Kniffligste?" is stored in the
+ * member's own words: even a good model paraphrases and adds things ("stabil
+ * halten", "auf dem Raspberry Pi"). The channel texts are written from it.
+ */
+function inOwnWords(
+  interp: Interpretation,
+  state: DialogState,
+  text: string,
+): Interpretation {
+  const key = state.expecting;
+  if ((key !== 'description' && key !== 'trickiest') || !interp.facts[key])
+    return interp;
+  return {
+    ...interp,
+    facts: { ...interp.facts, [key]: text.replace(/\s*\n\s*/g, ' ') },
+  };
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 const sameJson = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
@@ -127,6 +157,11 @@ export class BotService {
 
   /** Pending work per sender, so one member's events run one after another. */
   private readonly chains = new Map<string, Promise<void>>();
+  /**
+   * Per sender: the queued text message that has not started yet. Further
+   * text messages in the same room are appended to it (see DM_MERGE_MS).
+   */
+  private readonly openTexts = new Map<string, QueuedText>();
   /** roomId → is it a 1:1 room with the bot (cached like membership). */
   private readonly dmRooms = new Map<string, { at: number; dm: boolean }>();
 
@@ -138,9 +173,32 @@ export class BotService {
    */
   handle(evt: MatrixIncoming): Promise<void> {
     const key = evt.kind === 'invite' ? `invite:${evt.roomId}` : evt.sender;
-    const next = (this.chains.get(key) ?? Promise.resolve()).then(() =>
-      this.process(evt),
-    );
+    const open = this.openTexts.get(key);
+    if (isMergeableText(evt)) {
+      if (open && open.roomId === evt.roomId) {
+        // A follow-up while the first part still waits: one message.
+        open.body = `${open.body}\n${evt.body}`;
+        open.content = { ...open.content, body: open.body };
+        open.mergedEventIds.push(evt.eventId);
+        return this.chains.get(key) ?? Promise.resolve();
+      }
+    } else if (open) {
+      // A photo or reaction in between keeps the order: no merging across it.
+      this.openTexts.delete(key);
+    }
+    const queued: QueuedText | undefined = isMergeableText(evt)
+      ? { ...evt, mergedEventIds: [] }
+      : undefined;
+    if (queued) this.openTexts.set(key, queued);
+    const item: MatrixIncoming = queued ?? evt;
+    const mergeMs = this.deps.env.DM_MERGE_MS;
+    const next = (this.chains.get(key) ?? Promise.resolve()).then(async () => {
+      if (this.openTexts.get(key) === item) {
+        if (mergeMs > 0) await sleep(mergeMs);
+        if (this.openTexts.get(key) === item) this.openTexts.delete(key);
+      }
+      return this.process(item);
+    });
     this.chains.set(key, next);
     void next.finally(() => {
       if (this.chains.get(key) === next) this.chains.delete(key);
@@ -165,6 +223,9 @@ export class BotService {
       if (evt.kind === 'invite')
         return await this.onInvite(evt.roomId, evt.sender);
       if (!(await this.firstTime(evt.eventId))) return;
+      if (evt.kind === 'message')
+        for (const id of (evt as Partial<QueuedText>).mergedEventIds ?? [])
+          await this.firstTime(id);
       const medienteamRoom = await this.membership.medienteamRoomId();
       if (evt.roomId === medienteamRoom) {
         if (evt.kind === 'reaction') return await this.onReaction(evt);
@@ -279,6 +340,20 @@ export class BotService {
     await this.typing(roomId, () => this.onText(evt, conv, text));
   }
 
+  /**
+   * A follow-up text arrived while the AI read this one ("…ohne vor", then
+   * "Cloud"): nothing has happened yet, so the follow-up takes this text in
+   * front and both are read together. True when handed over.
+   */
+  private handOver(evt: MatrixMessage, text: string): boolean {
+    const next = this.openTexts.get(evt.sender);
+    if (!next || next.roomId !== evt.roomId || !isMergeableText(evt))
+      return false;
+    next.body = `${text}\n${next.body}`;
+    next.content = { ...next.content, body: next.body };
+    return true;
+  }
+
   /** Dialog state for the member's current draft (fresh when there is none). */
   private stateFor(draft: Post | undefined, conv: Conversation): DialogState {
     if (draft && conv.state && conv.postId === draft.id) return conv.state;
@@ -353,9 +428,12 @@ export class BotService {
       });
     } catch (e) {
       if (!isAiError(e)) throw e;
+      if (this.handOver(evt, text)) return;
       await this.say(roomId, DM.aiUnavailable);
       return;
     }
+    if (this.handOver(evt, text)) return;
+    interp = inOwnWords(interp, state, text);
 
     if (draft && state.pendingConfirmation) {
       // Repeating the command ("weg damit" again after "verwerfen?") is a yes.

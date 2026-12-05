@@ -83,6 +83,36 @@ describe('member chats', () => {
     });
   });
 
+  it('Postomat (real test chat): one answer in two messages, no photo loop, criticism rewrites the texts', async () => {
+    const chat = await play('Postomat');
+    const said = (user: string) => chat.turns.find((t) => t.user === user);
+    // "…ohne vor" + "Cloud" sent quickly: one AI call, one answer.
+    const burst = chat.turns.find((t) => t.user.includes('⏎'));
+    expect(burst?.bot.join('\n')).toContain('ein Foto davon');
+    const reads = h.ai.calls.filter((c) => c.kind === 'interpret');
+    expect(reads.map((c) => c.input['nachricht'] ?? c.input['text'])).toContain(
+      'Es mit einer kleinen lokalen ki zum laufen zu kriegen ohne vor\nCloud',
+    );
+    // Every "hab keins" says why and how to go on, not the bare question again.
+    for (const no of ['Ich hab kleines', 'Ich habe keines', 'Geht nicht'])
+      expect(said(no)?.bot.join('\n')).toContain(
+        'Ohne Foto kann ich ein Projekt leider nicht einreichen.',
+      );
+    // The criticism is a text wish: the texts are rewritten.
+    expect(
+      said('Sounds terrible and has spelling/syntax issues')?.bot.join('\n'),
+    ).toContain('Ich habe die Texte angepasst');
+    const wish = h.ai.calls.filter((c) => c.kind === 'texts').at(-1);
+    expect(wish?.input['aenderungswunsch']).toContain('Rechtschreibung');
+    const p = await onlyPost();
+    expect(p.status).toBe('zur_freigabe');
+    expect(p.type).toBe('projekt');
+    // In the member's own words, whatever the model made of it.
+    expect(p.facts.trickiest).toBe(
+      'Es mit einer kleinen lokalen ki zum laufen zu kriegen ohne vor Cloud',
+    );
+  });
+
   it('3D-Druck: the member discards the draft', async () => {
     const chat = await play('3D-Druck');
     expect(chat.turns.at(-1)?.bot.join('\n')).toContain('verworfen');

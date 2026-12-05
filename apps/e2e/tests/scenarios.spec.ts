@@ -22,6 +22,7 @@ import {
   saveRoomSettings,
   submitPost,
 } from '@postomat/workflow';
+import { PHOTO_QUESTION_PROJEKT } from '@postomat/core';
 import { Harness, ROOMS, testPhoto } from '../src/harness.ts';
 
 const LENA = '@lena:localhost';
@@ -101,6 +102,48 @@ describe('scenarios', () => {
     ]);
   });
 
+  it('reads a follow-up sent while the AI still reads the first part together with it', async () => {
+    await h.dm(LENA, 'Ich habe eine Nixie-Uhr gebaut');
+    await h.dm(LENA, 'Eine Uhr mit alten Röhren.');
+    // Hold the AI on the first part until the second one has arrived.
+    const ai = h.deps.ai;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const inFlight = new Promise<void>((r) => (started = r));
+    const first =
+      'Es mit einer kleinen lokalen ki zum laufen zu kriegen ohne vor';
+    h.deps.ai = {
+      interpret: async (input) => {
+        if (input.text === first) {
+          started();
+          await gate;
+        }
+        return ai.interpret(input);
+      },
+      interpretCandidateReply: (input) => ai.interpretCandidateReply(input),
+      writeTexts: (input) => ai.writeTexts(input),
+      probe: () => ai.probe(),
+      status: () => ai.status(),
+    };
+    const before = h.matrix.sent.length;
+    const a = h.dm(LENA, first);
+    await inFlight;
+    const b = h.dm(LENA, 'Cloud');
+    release();
+    await Promise.all([a, b]);
+    const replies = h.matrix.sent
+      .slice(before)
+      .filter((m) => m.roomId === ROOMS.dmLena)
+      .map((m) => m.body);
+    // One answer to both parts, no "Das hab ich nicht ganz verstanden" for "Cloud".
+    expect(replies).toEqual([PHOTO_QUESTION_PROJEKT]);
+    const [p] = await h.db.db.select().from(posts);
+    expect(p.facts.trickiest).toBe(
+      'Es mit einer kleinen lokalen ki zum laufen zu kriegen ohne vor Cloud',
+    );
+  });
+
   it('runs the Projekt flow, requires a photo and rejects unsupported images', async () => {
     expect((await h.dm(LENA, 'Ich habe eine Nixie-Uhr gebaut'))[0]).toBe(
       'Cool, ein Projekt! Ich habe verstanden:\n• Nixie-Uhr\n\nWas hast du gebaut? Ein, zwei Sätze reichen.',
@@ -109,9 +152,9 @@ describe('scenarios', () => {
     expect(await h.dm(LENA, 'Die Hochspannung.')).toEqual([
       'Schick mir bitte ein Foto davon. Für Projekte brauche ich mindestens eins.',
     ]);
-    expect(await h.dm(LENA, 'nein')).toEqual([
-      'Schick mir bitte ein Foto davon. Für Projekte brauche ich mindestens eins.',
-    ]);
+    expect((await h.dm(LENA, 'nein'))[0]).toContain(
+      'Ohne Foto kann ich ein Projekt leider nicht einreichen.',
+    );
     expect(await h.photo(LENA, Buffer.from('GIF89a........'))).toEqual([
       'Das Format kenne ich leider nicht. Schick das Foto bitte als JPEG, PNG oder WebP.',
     ]);

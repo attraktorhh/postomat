@@ -189,9 +189,56 @@ describe('AiService.writeTexts', () => {
   it('returns the texts', async () => {
     const { ai } = service(async () => result(texts) as never);
     expect(
-      await ai.writeTexts({ type: 'event', facts: { title: 'Lötkurs' } }),
+      await ai.writeTexts({
+        type: 'event',
+        facts: { title: 'Lötkurs', costs: '5 € Material' },
+      }),
     ).toEqual(texts);
   });
+  it('drops a cost text when the post has no costs', async () => {
+    const { ai } = service(async () => result(texts) as never);
+    const t = await ai.writeTexts({ type: 'projekt', facts: { title: 'Uhr' } });
+    expect(t.costsEn).toBeUndefined();
+  });
+  it('plain text: drops Markdown emphasis, keeps a gender star', async () => {
+    const { ai } = service(
+      async () =>
+        result({
+          ...texts,
+          bodyDe: 'Der **Postomat** hilft *allen* Teilnehmer*innen.',
+          bodyEn: '__Postomat__ helps *everyone*.',
+        }) as never,
+    );
+    const t = await ai.writeTexts({ type: 'projekt', facts: {} });
+    expect(t.bodyDe).toBe('Der Postomat hilft allen Teilnehmer*innen.');
+    expect(t.bodyEn).toBe('Postomat helps everyone.');
+  });
+  it('a placeholder fails the try; the second try counts', async () => {
+    let n = 0;
+    const { model, ai } = service(
+      async () =>
+        result(
+          n++ === 0
+            ? { ...texts, shortEn: 'Live since [insert date].' }
+            : texts,
+        ) as never,
+    );
+    const t = await ai.writeTexts({ type: 'projekt', facts: {} });
+    expect(t.shortEn).toBe(texts.shortEn);
+    expect(model.doGenerateCalls).toHaveLength(2);
+  });
+  it.each(['{date}', 'TBD', 'um XX Uhr'])(
+    'never returns a placeholder (%s)',
+    async (p) => {
+      const { ai } = service(
+        async () =>
+          result({ ...texts, bodyDe: `Am ${p} geht’s los.` }) as never,
+      );
+      expect(
+        (await failure(ai.writeTexts({ type: 'event', facts: {} }))).kind,
+      ).toBe('schema');
+    },
+  );
   it('never returns empty texts', async () => {
     const { ai } = service(
       async () => result({ ...texts, bodyDe: ' ' }) as never,
@@ -552,6 +599,49 @@ describe('provider packages and structured-output modes', () => {
       expect(
         await none.ai.interpretCandidateReply({ text: 'keins', candidates }),
       ).toEqual({ choice: 'none' });
+    });
+
+    it('texts: dates and times written out, a cost text only with costs', async () => {
+      const out = {
+        hookDe: 'Löten? 🔥',
+        bodyDe: 'Komm vorbei.',
+        titleEn: 'Soldering',
+        bodyEn: 'Come by.',
+        shortEn: 'Soldering on Friday.',
+      };
+      const schemaOf = (body: Record<string, unknown>) =>
+        (
+          body['response_format'] as {
+            json_schema: { schema: { properties: Record<string, unknown> } };
+          }
+        ).json_schema.schema.properties;
+      const event = ask(env, { ...out, costsEn: '€5 for material' });
+      const t = await event.ai.writeTexts({
+        type: 'event',
+        facts: {
+          title: 'Lötkurs',
+          date: '2026-12-11',
+          startTime: '18:00',
+          endTime: '21:00',
+          costs: '5 € Material',
+        },
+      });
+      expect(t.costsEn).toBe('€5 for material');
+      const user = JSON.stringify(event.requests[0].body['messages']);
+      expect(user).toContain('Datum: Freitag, 11.12.2026 (Friday, 11 Dec)');
+      expect(user).toContain('Uhrzeit: 18 – 21 Uhr (6–9 pm)');
+      expect(user).toContain('Kosten: 5 € Material');
+      expect(schemaOf(event.requests[0].body)).toHaveProperty('costsEn');
+
+      const project = ask(env, out);
+      await project.ai.writeTexts({
+        type: 'projekt',
+        facts: { title: 'Nixie-Uhr', trickiest: 'Die 170 V' },
+      });
+      expect(JSON.stringify(project.requests[0].body['messages'])).toContain(
+        'Das Kniffligste: Die 170 V',
+      );
+      expect(schemaOf(project.requests[0].body)).not.toHaveProperty('costsEn');
     });
 
     it('the startup probe uses the compact prompt with every intent', async () => {

@@ -1,6 +1,6 @@
 /**
  * Chat benchmark for a real (local or hosted) model, not part of CI:
- *   pnpm nx run e2e:chat-bench out.json
+ *   pnpm nx run e2e:chat-bench out.json [scenario name prefix, e.g. Postomat]
  *
  * Plays the member chats (member-chats.ts) through the real bot logic
  * (Harness: Postgres + fakes) with the AI_* model from the environment, and
@@ -54,6 +54,8 @@ function recording(ai: AiService, calls: AiCall[]): AiService {
 }
 
 const out = process.argv[2] ?? 'chat-bench.json';
+/** Optional: only the scenarios whose name starts with this ("Postomat"). */
+const only = process.argv[3];
 const env = loadEnv();
 const real = createAiFromEnv(env, { warn: () => undefined });
 
@@ -69,7 +71,7 @@ const result = {
   >,
 };
 
-for (const sc of SCENARIOS) {
+for (const sc of SCENARIOS.filter((s) => !only || s.name.startsWith(only))) {
   const h = await new Harness().start();
   const calls: AiCall[] = [];
   // The bot reads deps.ai on every message (the harness shares the object).

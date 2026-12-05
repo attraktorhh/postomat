@@ -175,8 +175,13 @@ options below use `AI_PROVIDER=openai-compatible`; hosted providers (`deepseek`,
   `AI_PROMPT_STYLE=compact`, `AI_TIMEOUT_MS=120000` (the first call after a start reads the
   whole rules prompt; the startup probe does that). Set `AI_TEMPERATURE=0` too: llama.cpp
   samples at 0.8 by default, and a small model then sometimes copies values from the
-  prompt examples or invents a title. `AI_TEXT_TEMPERATURE` (e.g. `0.7`) keeps some
-  variety in the channel texts. `pnpm nx run e2e:chat-bench out.json` plays four member
+  prompt examples or invents a title. For the channel texts `AI_TEXT_TEMPERATURE=0.3`
+  keeps a little variety; at 0.7 a 3B model makes typos and invents details. The texts
+  are what a small model does worst: Ministral 3B still slips into "Sie", broken German
+  and invented facts now and then, Ministral 8B writes texts fit to publish. The code drops
+  Markdown emphasis and fails (and retries) a text with a placeholder such as
+  "[Datum]". Calls may take longer than 5 minutes: the AI client has no fetch timeout of its
+  own, only `AI_TIMEOUT_MS`. `pnpm nx run e2e:chat-bench out.json` plays four member
   chats through the real bot with that model and records every reply, AI call and
   duration (Postgres from docker compose needed). The same chats run with the scripted AI in
   the e2e suite (`apps/e2e/tests/member-chats.spec.ts`).
