@@ -228,11 +228,14 @@ export default function CopyHelper() {
         )}
         {!approved ? (
           <Notice status="default">
-            Link eintragen und Überspringen gehen erst nach der Freigabe.
+            Link eintragen und Auslassen gehen erst nach der Freigabe.
           </Notice>
         ) : ch.status === 'uebersprungen' ? null : done ? (
           <details className="text-sm">
-            <summary className="cursor-pointer text-muted">Link ändern</summary>
+            {/* py-2.5: 40px touch target */}
+            <summary className="cursor-pointer py-2.5 text-muted">
+              Link ändern
+            </summary>
             <div className="pt-2">
               <LinkForm
                 channel={channel}

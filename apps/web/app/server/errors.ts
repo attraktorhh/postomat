@@ -2,6 +2,7 @@ import {
   InvalidTransitionError,
   WEB_STATUS_LABELS,
   type ChannelId,
+  type PostStatus,
 } from '@postomat/core';
 import { CHANNEL_NAMES } from '@postomat/templates';
 
@@ -28,4 +29,32 @@ export function approvedText(auto: ChannelId[], author: string): string {
   if (!auto.length)
     return `Freigegeben. Alle Kanäle postest du selbst – trag die Links in der Kopierhilfe ein. @${author} bekommt sie per DM.`;
   return `Freigegeben. ${channelList(auto)} ${auto.length > 1 ? 'gehen' : 'geht'} jetzt öffentlich online. @${author} bekommt die Links per DM, sobald es online ist.`;
+}
+
+/**
+ * Decision card text for states without a decision to make: who acts next
+ * (or that nobody has to). `null` where the card has its own buttons.
+ */
+export function decisionNote(
+  status: PostStatus,
+  who: {
+    author: string;
+    approvedBy?: string | null;
+    discardedBy?: string | null;
+  },
+): string | null {
+  const author = `@${who.author}`;
+  const by = (u?: string | null) => (u ? ` von @${u}` : '');
+  switch (status) {
+    case 'sammeln':
+      return `Entwurf – ${author} hat ihn noch nicht ans Medienteam geschickt (im Chat mit @postomat oder auf der Beitragsseite). Freigeben geht erst danach.`;
+    case 'geplant':
+      return `Freigegeben${by(who.approvedBy)}. Postomat veröffentlicht die automatischen Kanäle; Kopiervorlagen postest du selbst über die Kopierhilfe (siehe „Status der Kanäle“). ${author} bekommt die Links per DM.`;
+    case 'online':
+      return `Online – freigegeben${by(who.approvedBy)}. Die Links stehen unter „Status der Kanäle“; ${author} hat sie per DM bekommen.`;
+    case 'verworfen':
+      return `Verworfen${by(who.discardedBy)} – wird nicht veröffentlicht. Hier ist nichts mehr zu tun.`;
+    default:
+      return null;
+  }
 }

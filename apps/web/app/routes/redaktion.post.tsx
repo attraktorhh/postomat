@@ -39,7 +39,12 @@ import {
   skipChannel,
 } from '@postomat/workflow';
 import { requireUser } from '../server/auth.server';
-import { actionError, approvedText, channelList } from '../server/errors';
+import {
+  actionError,
+  approvedText,
+  channelList,
+  decisionNote,
+} from '../server/errors';
 import { getDeps } from '../server/deps.server';
 import { formFields, parseForm, postActionSchema } from '../server/forms';
 import { loadPostView, type ChannelView } from '../server/views.server';
@@ -545,6 +550,14 @@ export default function RedaktionPost() {
                 : ''
             }
           >
+            {(() => {
+              const note = decisionNote(p.status, {
+                author: p.authorUsername,
+                approvedBy: p.approvedBy,
+                discardedBy: p.discardedBy,
+              });
+              return note && <p className="text-sm text-muted">{note}</p>;
+            })()}
             {p.status === 'zur_freigabe' && (
               <Form method="post">
                 <input type="hidden" name="intent" value="approve" />
@@ -683,7 +696,7 @@ export default function RedaktionPost() {
             <Section
               id="rueckfrage"
               title={`Frage an ${author}`}
-              description={`Geht als Matrix-DM von @postomat an ${author}, mit deinem Namen. Die Antwort erscheint hier im Verlauf und im Thread der Karte. Findet die KI darin neue Angaben, kannst du sie übernehmen.`}
+              description={`Geht als Matrix-DM von @postomat an ${author}, mit deinem Namen. Die Antwort erscheint hier im Verlauf${p.hasCard ? ' und im Thread der Karte' : ''}. Findet die KI darin neue Angaben, kannst du sie übernehmen.`}
             >
               {p.pendingQuestion && (
                 <Quote label={`Offene Frage an ${author} – noch keine Antwort`}>
@@ -1157,11 +1170,15 @@ export default function RedaktionPost() {
               id="gefahr"
               title="Gefahrenzone"
               tone="danger"
-              description={
-                isAuthor
-                  ? 'Der Beitrag wird nicht veröffentlicht. Die Karte in #medienteam zeigt 🔴 Verworfen. Lässt sich nicht rückgängig machen.'
-                  : `Der Beitrag wird nicht veröffentlicht. Die Karte in #medienteam zeigt 🔴 Verworfen, ${author} bekommt eine kurze DM. Lässt sich nicht rückgängig machen.`
-              }
+              description={[
+                'Der Beitrag wird nicht veröffentlicht.',
+                // A draft has no card yet.
+                p.hasCard && 'Die Karte in #medienteam zeigt 🔴 Verworfen.',
+                !isAuthor && `${author} bekommt eine kurze DM.`,
+                'Lässt sich nicht rückgängig machen.',
+              ]
+                .filter(Boolean)
+                .join(' ')}
             >
               <Form
                 method="post"

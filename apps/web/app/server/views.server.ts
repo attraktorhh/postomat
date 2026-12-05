@@ -160,6 +160,10 @@ export async function loadPostView(
       bannerColor: post.bannerColor,
       meetupCategory: post.meetupCategory,
       approvedBy: forMember ? null : post.approvedBy,
+      /** Who discarded it, from the history (Redaktion only). */
+      discardedBy: log.find((h) => h.kind === 'discarded')?.actor ?? null,
+      /** The #medienteam card exists (not before the post was submitted). */
+      hasCard: !!post.cardEventId,
       pendingQuestion: forMember ? null : post.pendingQuestion,
       /** Facts the AI read from a Rückfrage answer (Redaktion only). */
       suggestedFacts: forMember ? null : suggestionLines(post),
