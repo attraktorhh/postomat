@@ -229,8 +229,40 @@ export function expectedAnswer(state: DialogState): ExpectedAnswer {
   if (state.pendingConfirmation) return 'confirmation';
   if (state.summaryPending) return 'retry';
   if (state.expecting) return state.expecting;
-  if (state.step === 'review') return 'submit';
+  if (state.step === 'review')
+    return state.awaitingTextChange ? 'text_change' : 'submit';
   return null;
+}
+
+const SUBMIT_WORDS =
+  /ab\s*schick|absend|abgeben|einreich|schick|send|submit|passt|\b(ja|jo|jap|jep|yes|yep|ok|okay|gut|super|perfekt|top|klasse|toll|prima|raus|los|go|fertig|done)\b|👍|✅|🚀|👌/iu;
+const CHANGE_WORDS =
+  /\b(nicht|nein|nee|kein|neu|änder|anders|umschreib|überarbeit|verbesser|korrigier|schlecht|falsch|fehler|schreib|terrible|bad|wrong|not|don'?t|rewrite|change|fix)/iu;
+
+/**
+ * Submitting sends the post to the Medienteam, so it needs the member's own
+ * words, not only the AI's reading: „abschicken“, „passt“, „ja“, 👍 – and no
+ * „nicht“, „neu“, „ändern“, „schreib“. "Schreib alles neu" is no submit.
+ */
+export function readsAsSubmit(text: string): boolean {
+  return (
+    SUBMIT_WORDS.test(text) &&
+    !CHANGE_WORDS.test(
+      text.replace(/\bab\s*schick\w*|schick\S*\s+(es\s+)?ab\b/giu, ''),
+    )
+  );
+}
+
+/** Criticism or a change wish ("klingt furchtbar" has none: the AI decides). */
+export function readsAsChangeWish(text: string): boolean {
+  return CHANGE_WORDS.test(text);
+}
+
+/** A plain „nein“ without a wish ("nein", "nö", "noch nicht"). */
+export function isBareNo(text: string): boolean {
+  return /^\s*(nein|ne|nee|nö|nope|no|noch nicht|not yet|lieber nicht)\s*[.!]*\s*$/iu.test(
+    text,
+  );
 }
 
 /** Type and every required answer are there: the post can be summarized and submitted. */
@@ -470,6 +502,7 @@ export function advanceDialog(
     awaitingTextChange &&
     state.step === 'review' &&
     [
+      'request_text_change',
       'unclear',
       'note_for_team',
       'provide_info',

@@ -1,6 +1,8 @@
 /**
  * Live evaluation of the configured LLM (not part of CI):
  *   pnpm nx run ai:eval        (uses the AI_* settings from .env)
+ *   node --conditions=@postomat/source packages/ai/eval/eval.ts "test chat"
+ *                              (only the cases whose name starts with it)
  *
  * Runs the walkthrough plus tricky German inputs through the real AiService
  * and prints the accuracy per field. Use it to choose a model before the pilot.
@@ -261,6 +263,27 @@ const CASES: Case[] = [
     context: { expecting: 'submit', type: 'projekt' },
     expect: { intent: 'request_text_change' },
   },
+  // The same chat on the 8B (2026-12-05): "nein", then "Schreib alles neu"
+  // was submitted. The bot also checks the words before it submits.
+  {
+    name: 'test chat: a rewrite wish right after the summary',
+    text: 'Schreib alles neu',
+    now: MON,
+    context: { expecting: 'submit', type: 'projekt' },
+    expect: { intent: 'request_text_change' },
+  },
+  {
+    name: 'test chat: a rewrite wish after "nein"',
+    text: 'Schreib alles neu',
+    now: MON,
+    context: {
+      expecting: 'text_change',
+      question:
+        'Was soll anders sein? Schreib es einfach, z. B. „bitte erwähnen, dass Lötkolben da sind“.',
+      type: 'projekt',
+    },
+    expect: { intent: 'request_text_change' },
+  },
   {
     name: 'answer to a Rückfrage',
     text: 'Ab 12 Jahren',
@@ -314,7 +337,9 @@ const norm = (v: unknown) =>
   typeof v === 'string' ? v.trim().toLowerCase() : v;
 
 let failedCalls = 0;
-for (const c of CASES) {
+// Optional: only the cases whose name starts with this (e.g. "test chat").
+const only = process.argv[2];
+for (const c of CASES.filter((c) => !only || c.name.startsWith(only))) {
   let r: Interpretation;
   try {
     r = await ai.interpret({

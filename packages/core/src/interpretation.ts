@@ -122,6 +122,8 @@ export type ExpectedAnswer =
   | 'photo'
   | 'consent'
   | 'submit'
+  /** After „nein“ or „Text ändern“ in review: the change wish. */
+  | 'text_change'
   | 'confirmation'
   | 'retry'
   | null;
