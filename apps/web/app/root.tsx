@@ -9,7 +9,7 @@ import {
   useRouteError,
   type MetaFunction,
 } from 'react-router';
-import { LogoutButton } from './components/shell';
+import { Brand, LogoutButton } from './components/shell';
 import stylesHref from '../styles.css?url';
 
 export const meta: MetaFunction = () => [{ title: 'Postomat' }];
@@ -47,26 +47,49 @@ export function ErrorBoundary() {
     forbidden && typeof error.data === 'string' && error.data !== 'Kein Zugang'
       ? error.data
       : null;
+  const title = forbidden
+    ? 'Kein Zugang'
+    : notFound
+      ? 'Nicht gefunden'
+      : 'Fehler';
   return (
-    <main className="mx-auto grid max-w-xl gap-3 p-4">
-      <h1 className="text-xl font-bold">
-        {forbidden ? 'Kein Zugang' : notFound ? 'Nicht gefunden' : 'Fehler'}
-      </h1>
-      <p className="text-sm">
-        {reason
-          ? reason
-          : forbidden
-            ? 'Dein Attraktor-Login gehört zu keiner Postomat-Gruppe (mitglieder, medienteam, postomat-admin). Frag das Medienteam, wenn das nicht stimmt.'
-            : isRouteErrorResponse(error)
-              ? String(error.data)
-              : 'Da ist etwas schiefgegangen.'}
-      </p>
-      <p className="flex gap-3 text-sm">
-        <Link className="underline" to="/">
-          Zur Startseite
-        </Link>
-        <LogoutButton />
-      </p>
-    </main>
+    <div className="min-h-screen">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex max-w-page items-center px-4 py-3">
+          <Brand />
+        </div>
+      </header>
+      <main className="mx-auto grid max-w-page gap-6 px-4 py-10">
+        <section
+          className="card card--default gap-4"
+          aria-labelledby="error-title"
+        >
+          <p className="pm-eyebrow">
+            {isRouteErrorResponse(error) ? `Fehler ${error.status}` : 'Fehler'}
+          </p>
+          <h1 id="error-title" className="text-title">
+            {title}
+          </h1>
+          <p className="text-body">
+            {reason
+              ? reason
+              : forbidden
+                ? 'Dein Attraktor-Login gehört zu keiner Postomat-Gruppe (mitglieder, medienteam, postomat-admin). Frag das Medienteam, wenn das nicht stimmt.'
+                : isRouteErrorResponse(error)
+                  ? String(error.data)
+                  : 'Da ist etwas schiefgegangen.'}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/"
+              className="button button--primary inline-flex items-center"
+            >
+              Zur Startseite
+            </Link>
+            <LogoutButton />
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }

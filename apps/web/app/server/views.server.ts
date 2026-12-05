@@ -349,6 +349,7 @@ export async function loadQueue() {
     .orderBy(desc(posts.updatedAt));
   return GROUPS.map((g) => ({
     label: g.label,
+    status: g.statuses[0],
     items: rows
       .filter((r) => g.statuses.includes(r.status))
       .map((r) => ({

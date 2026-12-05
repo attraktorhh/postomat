@@ -4,7 +4,8 @@ import { requireUser } from '../server/auth.server';
 import { botMatrixId, listMine } from '../server/views.server';
 import { bannerSrc } from '../urls';
 import { Shell } from '../components/shell';
-import { Stepper } from '../components/status';
+import { StageTape, Stepper } from '../components/status';
+import { PageHeader, Section } from '../components/ui';
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await requireUser(request);
@@ -37,72 +38,95 @@ export default function Meine() {
   const { user, posts, botLink } = useLoaderData<typeof loader>();
   return (
     <Shell user={user}>
-      <p className="text-sm">
-        🔒 Angemeldet als <b>{user.username}</b>
-      </p>
-      <h1 className="text-xl font-bold">Meine Beiträge</h1>
-      <p className="text-sm text-[var(--muted)]">
-        Neuen Beitrag startest du im Chat mit{' '}
-        <a
-          className="underline"
-          href={botLink}
-          target="_blank"
-          rel="noreferrer"
-        >
-          @postomat
-        </a>
-        .
-      </p>
-      {posts.length === 0 && <p className="text-sm">Noch keine Beiträge.</p>}
-      {posts.map((p) => (
-        <Card key={p.id} className="grid grid-cols-[64px_1fr] gap-3 p-3">
-          {p.bannerId ? (
-            <img
-              src={bannerSrc(p.id, '4x5', p.bannerId)}
-              alt=""
-              className="h-20 w-16 rounded object-cover"
-              loading="lazy"
-            />
-          ) : (
-            <span
-              aria-hidden
-              className="h-20 w-16 rounded bg-[var(--default)]"
-            />
-          )}
-          <div className="grid min-w-0 gap-1.5">
-            <div>
-              <Link
-                to={`/b/${p.id}`}
-                className="font-semibold underline-offset-2 hover:underline"
-              >
-                {p.title}
-              </Link>{' '}
-              <span className="text-xs text-[var(--muted)]">{p.sub}</span>
-            </div>
-            {p.status === 'sammeln' ? (
-              <span className="text-xs">Entwurf</span>
-            ) : (
-              <Stepper stage={p.stage} />
-            )}
-            <span className="text-xs text-[var(--muted)]">{note(p)}</span>
-            {p.links.length > 0 && (
-              <span className="flex flex-wrap gap-2 text-xs">
-                {p.links.map((l) => (
-                  <a
-                    key={l.url}
-                    href={l.url}
-                    className="underline"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {l.name} ↗
-                  </a>
-                ))}
-              </span>
-            )}
-          </div>
-        </Card>
-      ))}
+      <PageHeader
+        title="Meine Beiträge"
+        meta={
+          <>
+            🔒 Angemeldet als <b>{user.username}</b> · Neuen Beitrag startest du
+            im Chat mit{' '}
+            <a
+              className="pm-link"
+              href={botLink}
+              target="_blank"
+              rel="noreferrer"
+            >
+              @postomat
+            </a>
+            .
+          </>
+        }
+      />
+      {posts.length === 0 && (
+        <Section title="Noch keine Beiträge.">
+          <p className="text-body">
+            Schreib{' '}
+            <a
+              className="pm-link"
+              href={botLink}
+              target="_blank"
+              rel="noreferrer"
+            >
+              @postomat
+            </a>{' '}
+            in Matrix, was du vorhast.
+          </p>
+        </Section>
+      )}
+      {posts.length > 0 && (
+        <ul className="grid gap-3" aria-label="Beiträge">
+          {posts.map((p) => (
+            <li key={p.id}>
+              <Card className="grid grid-cols-[64px_minmax(0,1fr)] gap-4 sm:grid-cols-[80px_minmax(0,1fr)]">
+                {p.bannerId ? (
+                  <img
+                    src={bannerSrc(p.id, '4x5', p.bannerId)}
+                    alt=""
+                    className="aspect-[4/5] w-full rounded-lg object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <span
+                    aria-hidden
+                    className="aspect-[4/5] w-full rounded-lg bg-default"
+                  />
+                )}
+                <div className="grid min-w-0 content-start gap-2">
+                  <div className="grid min-w-0 gap-0.5">
+                    <Link
+                      to={`/b/${p.id}`}
+                      className="text-heading [overflow-wrap:anywhere] hover:underline"
+                    >
+                      {p.title}
+                    </Link>
+                    <span className="text-meta text-muted">{p.sub}</span>
+                  </div>
+                  {p.status === 'sammeln' ? (
+                    <StageTape stage={p.stage} size="sm" />
+                  ) : (
+                    <Stepper stage={p.stage} />
+                  )}
+                  <p className="text-meta text-muted">{note(p)}</p>
+                  {p.links.length > 0 && (
+                    <span className="flex flex-wrap gap-x-3 gap-y-1 text-meta">
+                      {p.links.map((l) => (
+                        <a
+                          key={l.url}
+                          href={l.url}
+                          className="pm-link"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {l.name} ↗
+                        </a>
+                      ))}
+                    </span>
+                  )}
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
     </Shell>
   );
 }

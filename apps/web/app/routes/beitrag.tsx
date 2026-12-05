@@ -7,7 +7,7 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { Alert, Button, TextArea } from '@heroui/react';
+import { Button, TextArea } from '@heroui/react';
 import { conversations, eq } from '@postomat/db';
 import { DM } from '@postomat/templates';
 import { submitPost } from '@postomat/workflow';
@@ -19,6 +19,7 @@ import { loadPostView } from '../server/views.server';
 import { LoginNote, Shell } from '../components/shell';
 import { StageTape, StatusTape, Stepper } from '../components/status';
 import { ChannelPreviews } from '../components/previews';
+import { Notice, PageHeader, Quote, Section } from '../components/ui';
 
 const SUBMITTED_NOTE =
   'Ist beim Medienteam 🙌 Wir melden uns im Chat, sobald es online ist.';
@@ -80,71 +81,63 @@ export default function Beitrag() {
   const p = view.post;
   return (
     <Shell user={user}>
-      <LoginNote username={user.username} />
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold">{p.title}</h1>
-          <span className="text-sm text-[var(--muted)]">{p.factsLine}</span>
-        </div>
-        {isTeam ? (
-          <StatusTape status={p.status} version={p.version} />
-        ) : (
-          <StageTape stage={p.stage} />
-        )}
-      </div>
-      {p.status !== 'sammeln' && <Stepper stage={p.stage} />}
+      <PageHeader
+        title={p.title}
+        meta={p.factsLine}
+        status={
+          isTeam ? (
+            <StatusTape status={p.status} version={p.version} />
+          ) : (
+            <StageTape stage={p.stage} />
+          )
+        }
+      >
+        <LoginNote username={user.username} />
+        {p.status !== 'sammeln' && <Stepper stage={p.stage} />}
+      </PageHeader>
       {submitted && p.status !== 'sammeln' && (
-        <Alert status="success">
-          <Alert.Content>
-            <Alert.Description>{SUBMITTED_NOTE}</Alert.Description>
-          </Alert.Content>
-        </Alert>
+        <Notice status="success">{SUBMITTED_NOTE}</Notice>
       )}
-      <ChannelPreviews view={view} />
       {p.status === 'sammeln' && isAuthor ? (
-        <Form
-          method="post"
-          className="grid gap-2 rounded-lg border border-[var(--accent)] p-3"
+        <Section
+          id="abschicken"
+          title="Ans Medienteam schicken"
+          description="Texte ändern kann das Medienteam. Fehlt etwas Inhaltliches, schreib es einfach in die Notiz."
+          className="border border-accent/40"
         >
-          <label htmlFor="note" className="text-sm">
-            <b>Notiz fürs Medienteam</b>{' '}
-            <span className="text-[var(--muted)]">(optional)</span>
-          </label>
-          <TextArea
-            id="note"
-            name="note"
-            rows={3}
-            defaultValue={p.note ?? ''}
-            className="w-full"
-          />
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="submit"
-              variant="primary"
-              isPending={nav.state === 'submitting'}
-            >
-              Ans Medienteam schicken
-            </Button>
-            <span className="text-xs text-[var(--muted)]">
-              Texte ändern kann das Medienteam. Fehlt etwas Inhaltliches,
-              schreib es einfach in die Notiz.
-            </span>
-          </div>
-          {result?.error && (
-            <Alert status="danger">
-              <Alert.Content>
-                <Alert.Description>{result.error}</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          )}
-        </Form>
+          <Form method="post" className="grid gap-3">
+            <label htmlFor="note" className="text-body">
+              <b>Notiz fürs Medienteam</b>{' '}
+              <span className="text-muted">(optional)</span>
+            </label>
+            <TextArea
+              id="note"
+              name="note"
+              rows={3}
+              defaultValue={p.note ?? ''}
+              className="w-full"
+            />
+            <div>
+              <Button
+                type="submit"
+                variant="primary"
+                isPending={nav.state === 'submitting'}
+              >
+                Ans Medienteam schicken
+              </Button>
+            </div>
+            {result?.error && <Notice status="danger">{result.error}</Notice>}
+          </Form>
+        </Section>
       ) : (
-        p.note && (
-          <p className="rounded-md bg-[var(--default)] p-2 text-sm">
-            Notiz: „{p.note}“
-          </p>
-        )
+        p.note && <Quote label="Notiz">{p.note}</Quote>
       )}
+      <Section
+        title="Vorschau"
+        description="So erscheint der Beitrag in den Kanälen."
+      >
+        <ChannelPreviews view={view} />
+      </Section>
     </Shell>
   );
 }

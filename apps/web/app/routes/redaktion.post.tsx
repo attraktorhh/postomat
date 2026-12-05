@@ -8,7 +8,7 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { Alert, Button, Tabs, TextArea } from '@heroui/react';
+import { Button, Tabs, TextArea } from '@heroui/react';
 import {
   BANNER_COLORS,
   CONSENT_LABELS,
@@ -44,9 +44,22 @@ import { getDeps } from '../server/deps.server';
 import { formFields, parseForm, postActionSchema } from '../server/forms';
 import { loadPostView, type ChannelView } from '../server/views.server';
 import { Shell } from '../components/shell';
-import { ChannelStatus, ModeTape, StatusTape } from '../components/status';
+import {
+  ChannelStatus,
+  CheckItem,
+  ModeTape,
+  StatusTape,
+} from '../components/status';
 import { ChannelPreviews } from '../components/previews';
 import { bannerSrc } from '../urls';
+import {
+  ActionResultNotice,
+  Notice,
+  PageHeader,
+  Quote,
+  Section,
+  type ActionResult,
+} from '../components/ui';
 
 const SWATCH: Record<BannerColor, [string, string]> = {
   mint: ['#8ff0cf', 'Mint'],
@@ -178,14 +191,52 @@ export async function action({ request, params }: ActionFunctionArgs) {
 
 type Lang = 'de' | 'en' | 'both';
 
+/**
+ * Remembers which form (intent + channel/photo) was sent last, so the result
+ * of an action shows next to the button that produced it.
+ */
+function useLastAction(): string | null {
+  const nav = useNavigation();
+  const [last, setLast] = useState<string | null>(null);
+  useEffect(() => {
+    if (nav.state === 'submitting' && nav.formData)
+      setLast(actionKey(nav.formData));
+  }, [nav.state, nav.formData]);
+  return last;
+}
+
+function actionKey(fd: FormData): string {
+  const intent = String(fd.get('intent') ?? '');
+  const sub = fd.get('channel') ?? fd.get('photoId');
+  return sub ? `${intent}:${String(sub)}` : intent;
+}
+
+/** Result notice for the given action keys (shown where they were sent). */
+function ResultFor({
+  keys,
+  last,
+  result,
+}: {
+  keys: string[];
+  last: string | null;
+  result: ActionResult;
+}) {
+  if (!last || !keys.includes(last)) return null;
+  return <ActionResultNotice result={result} />;
+}
+
 function ChannelEditor({
   ch,
   editable,
   lang,
+  last,
+  result,
 }: {
   ch: ChannelView;
   editable: boolean;
   lang: Lang;
+  last: string | null;
+  result: ActionResult;
 }) {
   const nav = useNavigation();
   const saving =
@@ -196,71 +247,84 @@ function ChannelEditor({
   const showDe = lang !== 'en' || wikiOnlyDe;
   const showEn = lang !== 'de' && !wikiOnlyDe;
   return (
-    <Form method="post" className="grid gap-2">
+    <Form method="post" className="grid gap-3">
       <input type="hidden" name="intent" value="save_text" />
       <input type="hidden" name="channel" value={ch.channel} />
       {'title' in ch.fields && (
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1 text-sm font-medium">
           Titel
           <input
             name="title"
             defaultValue={ch.fields['title']}
             disabled={!editable}
-            className="rounded-md border border-[var(--border)] bg-[var(--field-background,transparent)] px-2 py-1"
+            className="pm-input font-normal"
           />
         </label>
       )}
       {wikiOnlyDe && lang !== 'de' && (
-        <p className="text-xs text-[var(--muted)]">Wiki ist nur Deutsch.</p>
+        <p className="text-meta text-muted">Wiki ist nur Deutsch.</p>
       )}
-      <div className={`grid gap-2 ${showDe && showEn ? 'md:grid-cols-2' : ''}`}>
-        <label className={`grid gap-1 text-sm ${showDe ? '' : 'hidden'}`}>
+      <div className={`grid gap-3 ${showDe && showEn ? 'lg:grid-cols-2' : ''}`}>
+        <label
+          className={`grid gap-1 text-sm font-medium ${showDe ? '' : 'hidden'}`}
+        >
           Deutsch
           <TextArea
             name="textDe"
             defaultValue={ch.textDe}
             rows={12}
             disabled={!editable}
-            className="w-full font-mono text-sm"
+            className="w-full font-mono text-sm font-normal"
           />
         </label>
-        <label className={`grid gap-1 text-sm ${showEn ? '' : 'hidden'}`}>
+        <label
+          className={`grid gap-1 text-sm font-medium ${showEn ? '' : 'hidden'}`}
+        >
           English
           <TextArea
             name="textEn"
             defaultValue={ch.textEn}
             rows={12}
             disabled={!editable}
-            className="w-full font-mono text-sm"
+            className="w-full font-mono text-sm font-normal"
           />
         </label>
       </div>
       {'hashtags' in ch.fields && (
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1 text-sm font-medium">
           Hashtags
           <input
             name="hashtags"
             defaultValue={ch.fields['hashtags']}
             disabled={!editable}
-            className="rounded-md border border-[var(--border)] px-2 py-1"
+            className="pm-input font-normal"
           />
         </label>
       )}
       {editable && (
         <div>
-          <Button type="submit" size="sm" variant="primary" isPending={saving}>
+          <Button type="submit" variant="primary" isPending={saving}>
             {ch.name}-Text speichern
           </Button>
         </div>
       )}
+      <ResultFor
+        keys={[`save_text:${ch.channel}`]}
+        last={last}
+        result={result}
+      />
     </Form>
   );
 }
 
 function ChannelStatusRows({
   view,
+  last,
+  result,
 }: {
   view: ReturnType<typeof useLoaderData<typeof loader>>['view'];
+  last: string | null;
+  result: ActionResult;
 }) {
   const busy = useBusy();
   const cats = (slugs: string[]) =>
@@ -272,20 +336,20 @@ function ChannelStatusRows({
       : []),
   ];
   return (
-    <div className="grid gap-2">
+    <ul className="grid gap-2">
       {view.channels
         .filter((c) => c.mode !== 'off')
         .map((c) => (
-          <div
+          <li
             key={c.channel}
-            className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md border border-[var(--border)] p-2 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-center"
+            className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-border p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-center"
           >
             <b>{c.name}</b>
-            <span className="min-w-0 text-sm text-[var(--muted)] [overflow-wrap:anywhere]">
+            <span className="min-w-0 text-meta text-muted [overflow-wrap:anywhere]">
               {c.url ? (
                 <a
                   href={c.url}
-                  className="underline"
+                  className="pm-link"
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -298,7 +362,9 @@ function ChannelStatusRows({
                   'Kopiervorlage – Link nach dem Posten eintragen'
                 )
               ) : (
-                (c.error ?? '')
+                <span className={c.error ? 'text-danger-text' : ''}>
+                  {c.error ?? ''}
+                </span>
               )}
               {c.channel === 'wordpress' && c.status === 'veroeffentlicht'
                 ? ` · ${wpCats.length > 1 ? 'Kategorien' : 'Kategorie'} ${wpCats.join(' + ')} · DE + EN`
@@ -316,7 +382,7 @@ function ChannelStatusRows({
                   <Button
                     type="submit"
                     size="sm"
-                    variant="danger"
+                    variant="secondary"
                     isPending={busy('retry', c.channel)}
                   >
                     Erneut versuchen
@@ -327,15 +393,26 @@ function ChannelStatusRows({
                 (c.status === 'kopieren' || c.status === 'erledigt') && (
                   <Link
                     to={`/redaktion/${view.post.id}/${c.channel}`}
-                    className="text-sm underline"
+                    className={`button button--sm inline-flex items-center ${
+                      c.status === 'kopieren'
+                        ? 'button--secondary'
+                        : 'button--ghost'
+                    }`}
                   >
                     Kopierhilfe
                   </Link>
                 )}
             </span>
-          </div>
+            <div className="sm:col-span-3 empty:hidden">
+              <ResultFor
+                keys={[`retry:${c.channel}`]}
+                last={last}
+                result={result}
+              />
+            </div>
+          </li>
         ))}
-    </div>
+    </ul>
   );
 }
 
@@ -345,6 +422,7 @@ export default function RedaktionPost() {
   const [lang, setLang] = useState<Lang>('de');
   const busy = useBusy();
   const nav = useNavigation();
+  const last = useLastAction();
   const p = view.post;
   // Clear the Rückfrage field once it was sent successfully.
   const askForm = useRef<HTMLFormElement>(null);
@@ -358,310 +436,49 @@ export default function RedaktionPost() {
   });
   const editable = isEditable(p.status);
   const approvedPhase = p.status === 'geplant' || p.status === 'online';
+  const open = ['sammeln', 'zur_freigabe', 'aenderung_gewuenscht'].includes(
+    p.status,
+  );
   const active = view.channels.filter((c) => c.mode !== 'off');
   // The category can change until the Meetup event is linked or skipped.
   const meetupCh = active.find((c) => c.channel === 'meetup');
   const categoryEditable =
     !!meetupCh && (editable || meetupCh.status === 'kopieren');
   const isAuthor = p.authorUsername === user.username;
+  const failedChecks = view.checks.filter((c) => !c.ok).length;
 
   return (
     <Shell user={user} wide>
-      <Link to="/redaktion" className="text-sm underline">
-        ← Redaktion
-      </Link>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold">{p.title}</h1>
-          <span className="text-sm text-[var(--muted)]">
-            {p.factsLine} · von @{p.authorUsername} · v{p.version}
-          </span>
-        </div>
-        <StatusTape status={p.status} version={p.version} />
-      </div>
-      {p.note && (
-        <p className="rounded-md bg-[var(--default)] p-2 text-sm">
-          Notiz von @{p.authorUsername}: „{p.note}“
-        </p>
-      )}
-      {p.pendingQuestion && (
-        <p className="text-sm">❓ Offene Rückfrage: „{p.pendingQuestion}“</p>
-      )}
-      {p.textsError && (
-        <Alert status="danger">
-          <Alert.Content>
-            <Alert.Description>
-              Texte konnten nicht erstellt werden (KI nicht erreichbar).
-            </Alert.Description>
-          </Alert.Content>
-          {editable && (
-            <Form method="post">
-              <input type="hidden" name="intent" value="retry_texts" />
-              <Button type="submit" size="sm" variant="outline">
-                Erneut versuchen
-              </Button>
-            </Form>
-          )}
-        </Alert>
-      )}
-      {p.textsOutdated && editable && (
-        <Alert status="warning">
-          <Alert.Content>
-            <Alert.Description>
-              Die Texte werden an die geänderten Angaben angepasst. Lade die
-              Seite gleich neu.
-            </Alert.Description>
-          </Alert.Content>
-          <Form method="post">
-            <input type="hidden" name="intent" value="retry_texts" />
-            <Button type="submit" size="sm" variant="outline">
-              Jetzt neu erstellen
-            </Button>
-          </Form>
-        </Alert>
-      )}
-      {p.suggestedFacts && editable && (
-        <div className="grid gap-2 rounded-md border border-[var(--border)] p-2 text-sm">
-          <p className="font-semibold">
-            Vorschlag aus der Antwort von @{p.authorUsername}
-          </p>
-          <ul className="list-inside list-disc">
-            {p.suggestedFacts.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          <Form method="post" className="flex flex-wrap gap-2">
-            <input type="hidden" name="intent" value="suggestion" />
-            <Button type="submit" size="sm" name="apply" value="yes">
-              Übernehmen
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              name="apply"
-              value="no"
-            >
-              Verwerfen
-            </Button>
-          </Form>
-        </div>
-      )}
-      {result && 'error' in result && result.error && (
-        <Alert status="danger">
-          <Alert.Content>
-            <Alert.Description>{result.error}</Alert.Description>
-          </Alert.Content>
-        </Alert>
-      )}
-      {result && 'ok' in result && result.ok && (
-        <Alert status="success">
-          <Alert.Content>
-            <Alert.Description>{result.ok}</Alert.Description>
-          </Alert.Content>
-        </Alert>
-      )}
+      <PageHeader
+        back={{ to: '/redaktion', label: 'Redaktion' }}
+        title={p.title}
+        meta={`${p.factsLine} · von @${p.authorUsername} · v${p.version}`}
+        status={<StatusTape status={p.status} version={p.version} size="lg" />}
+      />
+      {/* Without JavaScript the result cannot be placed next to its form. */}
+      {!last && <ActionResultNotice result={result} />}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3">
-          {approvedPhase && (
-            <>
-              <h2 className="font-semibold">Status der Kanäle</h2>
-              <ChannelStatusRows view={view} />
-            </>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Texte</h2>
-            <div className="flex gap-1" role="group" aria-label="Sprache">
-              {(
-                [
-                  ['de', 'DE'],
-                  ['en', 'EN'],
-                  ['both', 'DE + EN nebeneinander'],
-                ] as const
-              ).map(([k, label]) => (
-                <Button
-                  key={k}
-                  size="sm"
-                  variant={lang === k ? 'primary' : 'outline'}
-                  aria-pressed={lang === k}
-                  onPress={() => setLang(k)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-          </div>
-          <Tabs className="w-full">
-            <Tabs.ListContainer className="overflow-x-auto">
-              <Tabs.List aria-label="Kanäle">
-                {active.map((c) => (
-                  <Tabs.Tab key={c.channel} id={c.channel}>
-                    <span className="flex items-center gap-1">
-                      {c.name} <ModeTape mode={c.mode} />
-                    </span>
-                    <Tabs.Indicator />
-                  </Tabs.Tab>
-                ))}
-              </Tabs.List>
-            </Tabs.ListContainer>
-            {active.map((c) => (
-              <Tabs.Panel key={c.channel} id={c.channel} className="pt-3">
-                <ChannelEditor ch={c} editable={editable} lang={lang} />
-              </Tabs.Panel>
-            ))}
-          </Tabs>
-
-          <div className="grid gap-3 rounded-md border border-[var(--border)] p-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <b className="text-sm">Bild-Vorlage</b>
-              {BANNER_COLORS.map((c) => (
-                <Form method="post" key={c}>
-                  <input type="hidden" name="intent" value="banner_color" />
-                  <input type="hidden" name="color" value={c} />
-                  <button
-                    type="submit"
-                    aria-label={SWATCH[c][1]}
-                    aria-pressed={p.bannerColor === c}
-                    title={SWATCH[c][1]}
-                    className={`h-8 w-8 rounded-full border-2 ${p.bannerColor === c ? 'border-[var(--foreground)]' : 'border-transparent'}`}
-                    style={{ background: SWATCH[c][0] }}
-                    disabled={!editable || busy('banner_color')}
-                  />
-                </Form>
-              ))}
-              <a
-                href={bannerSrc(p.id, '4x5', view.bannerIds['4x5'], true)}
-                className="text-sm underline"
-              >
-                4:5 laden
-              </a>
-              <a
-                href={bannerSrc(p.id, '16x9', view.bannerIds['16x9'], true)}
-                className="text-sm underline"
-              >
-                16:9 laden
-              </a>
-            </div>
-            {view.hasBanner && (
-              <img
-                src={bannerSrc(p.id, '4x5', view.bannerIds['4x5'])}
-                alt="Banner"
-                className="w-40 rounded"
-              />
-            )}
-            {meetupCh && (
-              <Form
-                method="post"
-                className="flex flex-wrap items-center gap-2 text-sm"
-              >
-                <input type="hidden" name="intent" value="meetup_category" />
-                <label htmlFor="mcat">
-                  <b>Meetup-Kategorie</b>
-                </label>
-                <select
-                  id="mcat"
-                  name="category"
-                  defaultValue={p.meetupCategory ?? ''}
-                  disabled={!categoryEditable}
-                  className="rounded-md border border-[var(--border)] px-2 py-1"
-                >
-                  <option value="">– bitte wählen –</option>
-                  {view.meetupCategories.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-                {categoryEditable && (
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="secondary"
-                    isPending={busy('meetup_category')}
-                  >
-                    Speichern
-                  </Button>
-                )}
-              </Form>
-            )}
-            {view.photos.map((ph) => (
-              <Form
-                method="post"
-                key={ph.id}
-                className="flex flex-wrap items-center gap-2 text-sm"
-              >
-                <input type="hidden" name="intent" value="consent" />
-                <input type="hidden" name="photoId" value={ph.id} />
-                <img
-                  src={`/foto/${ph.id}`}
-                  alt="Foto"
-                  className="h-12 w-12 rounded object-cover"
-                />
-                <label htmlFor={`consent-${ph.id}`}>Foto-Einwilligung</label>
-                <select
-                  id={`consent-${ph.id}`}
-                  name="consent"
-                  defaultValue={ph.consent}
-                  disabled={!editable}
-                  className="rounded-md border border-[var(--border)] px-2 py-1"
-                >
-                  {CONSENTS.map((c) => (
-                    <option key={c} value={c}>
-                      {CONSENT_LABELS[c]}
-                    </option>
-                  ))}
-                </select>
-                {editable && (
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="secondary"
-                    isPending={busy('consent', String(ph.id), 'photoId')}
-                  >
-                    Speichern
-                  </Button>
-                )}
-              </Form>
-            ))}
-            {p.type === 'event' && editable && (
-              <Form
-                method="post"
-                className="flex flex-wrap items-center gap-2 text-sm"
-              >
-                <input type="hidden" name="intent" value="facts" />
-                <label htmlFor="endTime">Ende</label>
-                <input
-                  id="endTime"
-                  name="endTime"
-                  type="time"
-                  defaultValue={p.facts.endTime ?? ''}
-                  className="rounded-md border border-[var(--border)] px-2 py-1"
-                />
-                <label className="flex items-center gap-1">
-                  <input
-                    type="checkbox"
-                    name="isWorkshop"
-                    defaultChecked={!!p.facts.isWorkshop}
-                  />{' '}
-                  Workshop (Kategorie „Workshops“)
-                </label>
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="secondary"
-                  isPending={busy('facts')}
-                >
-                  Speichern
-                </Button>
-              </Form>
-            )}
-          </div>
-          <h2 className="font-semibold">Vorschau</h2>
-          <ChannelPreviews view={view} />
-        </section>
-
-        {/* On a phone the actions come first (people arrive from the card link). */}
-        <aside className="order-first grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 lg:order-none">
-          <div className="grid gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,1fr)_18rem] lg:grid-cols-[minmax(0,1fr)_22rem]">
+        {/* On a phone the decision comes first (people arrive from the card link). */}
+        <aside
+          aria-label="Freigabe und Status"
+          className="order-first grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 md:sticky md:top-20 md:order-last md:max-h-[calc(100vh-6rem)] md:overflow-y-auto md:pb-2"
+        >
+          <Section
+            id="entscheidung"
+            title={
+              approvedPhase
+                ? 'Freigegeben'
+                : p.status === 'verworfen'
+                  ? 'Verworfen'
+                  : 'Freigabe'
+            }
+            className={
+              p.status === 'zur_freigabe' || p.status === 'aenderung_gewuenscht'
+                ? 'border border-accent/40'
+                : ''
+            }
+          >
             {p.status === 'zur_freigabe' && (
               <Form method="post">
                 <input type="hidden" name="intent" value="approve" />
@@ -674,31 +491,12 @@ export default function RedaktionPost() {
                 <Button
                   type="submit"
                   variant="primary"
-                  className="w-full"
+                  size="lg"
+                  fullWidth
                   isDisabled={isAuthor || nav.state !== 'idle'}
                   isPending={busy('approve')}
                 >
                   Freigeben
-                </Button>
-              </Form>
-            )}
-            {p.status === 'zur_freigabe' && (
-              <Form method="post" className="grid gap-1">
-                <input type="hidden" name="intent" value="request_change" />
-                <TextArea
-                  name="comment"
-                  rows={2}
-                  placeholder="Was soll sich ändern? (optional)"
-                  aria-label="Kommentar"
-                  className="w-full"
-                />
-                <Button
-                  type="submit"
-                  variant="secondary"
-                  isPending={busy('request_change')}
-                  isDisabled={nav.state !== 'idle'}
-                >
-                  Änderung anfragen
                 </Button>
               </Form>
             )}
@@ -708,7 +506,8 @@ export default function RedaktionPost() {
                 <Button
                   type="submit"
                   variant="primary"
-                  className="w-full"
+                  size="lg"
+                  fullWidth
                   isPending={busy('resubmit')}
                   isDisabled={nav.state !== 'idle'}
                 >
@@ -716,10 +515,82 @@ export default function RedaktionPost() {
                 </Button>
               </Form>
             )}
-            {['sammeln', 'zur_freigabe', 'aenderung_gewuenscht'].includes(
-              p.status,
-            ) && (
-              <Form method="post" className="grid gap-1" ref={askForm}>
+            <ResultFor
+              keys={['approve', 'resubmit']}
+              last={last}
+              result={result}
+            />
+            {p.status === 'zur_freigabe' && (
+              <Form
+                method="post"
+                className="grid gap-2 border-t border-border pt-3"
+              >
+                <input type="hidden" name="intent" value="request_change" />
+                <label htmlFor="comment" className="text-sm font-medium">
+                  Änderung wünschen
+                </label>
+                <TextArea
+                  id="comment"
+                  name="comment"
+                  rows={2}
+                  placeholder="Was soll sich ändern? (optional)"
+                  aria-label="Kommentar"
+                  className="w-full"
+                />
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  fullWidth
+                  isPending={busy('request_change')}
+                  isDisabled={nav.state !== 'idle'}
+                >
+                  Änderung anfragen
+                </Button>
+                <ResultFor
+                  keys={['request_change']}
+                  last={last}
+                  result={result}
+                />
+              </Form>
+            )}
+            <div className="grid gap-1 border-t border-border pt-3">
+              <h3 className="pm-eyebrow">
+                Automatische Checks
+                {view.checks.length > 0 && (
+                  <span className="font-normal normal-case">
+                    {' '}
+                    · {view.checks.length - failedChecks} von{' '}
+                    {view.checks.length} ok
+                  </span>
+                )}
+              </h3>
+              <ul className="grid gap-1 text-sm">
+                {view.checks.map((c) => (
+                  <CheckItem key={c.id} check={c} />
+                ))}
+                {isAuthor && (
+                  <CheckItem
+                    check={{
+                      ok: false,
+                      level: 'block',
+                      label: 'Eigener Beitrag – jemand anderes muss freigeben',
+                    }}
+                  />
+                )}
+              </ul>
+            </div>
+          </Section>
+
+          {open && (
+            <Section
+              id="rueckfrage"
+              title="Rückfrage ans Mitglied"
+              description="Kommt per Matrix-DM."
+            >
+              {p.pendingQuestion && (
+                <Quote label="Offene Rückfrage">{p.pendingQuestion}</Quote>
+              )}
+              <Form method="post" className="grid gap-2" ref={askForm}>
                 <input type="hidden" name="intent" value="ask" />
                 <TextArea
                   name="question"
@@ -731,16 +602,424 @@ export default function RedaktionPost() {
                 <Button
                   type="submit"
                   variant="outline"
+                  fullWidth
                   isPending={busy('ask')}
                   isDisabled={nav.state !== 'idle'}
                 >
                   Rückfrage ans Mitglied
                 </Button>
+                <ResultFor keys={['ask']} last={last} result={result} />
               </Form>
-            )}
-            {['sammeln', 'zur_freigabe', 'aenderung_gewuenscht'].includes(
-              p.status,
-            ) && (
+            </Section>
+          )}
+
+          <Section id="verlauf" title="Verlauf">
+            <ol className="grid gap-2 text-sm">
+              {view.history.map((h) => (
+                <li key={h.id} className="grid">
+                  <span>
+                    <b>@{h.actor}</b> {h.message}
+                  </span>
+                  <time dateTime={h.at} className="text-meta text-muted">
+                    {new Date(h.at).toLocaleString('de-DE', {
+                      timeZone: 'Europe/Berlin',
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </time>
+                </li>
+              ))}
+            </ol>
+          </Section>
+        </aside>
+
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
+          {(p.note || (p.pendingQuestion && !open)) && (
+            <div className="grid gap-2">
+              {p.note && (
+                <Quote label={`Notiz von @${p.authorUsername}`}>{p.note}</Quote>
+              )}
+              {p.pendingQuestion && !open && (
+                <Quote label="Offene Rückfrage">{p.pendingQuestion}</Quote>
+              )}
+            </div>
+          )}
+          {p.textsError && (
+            <Notice
+              status="danger"
+              action={
+                editable && (
+                  <Form method="post">
+                    <input type="hidden" name="intent" value="retry_texts" />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="outline"
+                      isPending={busy('retry_texts')}
+                    >
+                      Erneut versuchen
+                    </Button>
+                  </Form>
+                )
+              }
+            >
+              Texte konnten nicht erstellt werden (KI nicht erreichbar).
+            </Notice>
+          )}
+          {p.textsOutdated && editable && (
+            <Notice
+              status="warning"
+              action={
+                <Form method="post">
+                  <input type="hidden" name="intent" value="retry_texts" />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="outline"
+                    isPending={busy('retry_texts')}
+                  >
+                    Jetzt neu erstellen
+                  </Button>
+                </Form>
+              }
+            >
+              Die Texte werden an die geänderten Angaben angepasst. Lade die
+              Seite gleich neu.
+            </Notice>
+          )}
+          <ResultFor keys={['retry_texts']} last={last} result={result} />
+
+          {p.suggestedFacts && editable && (
+            <Section
+              id="vorschlag"
+              title={`Vorschlag aus der Antwort von @${p.authorUsername}`}
+              className="border border-warning/60"
+            >
+              <ul className="list-inside list-disc text-body">
+                {p.suggestedFacts.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <Form method="post" className="flex flex-wrap gap-2">
+                <input type="hidden" name="intent" value="suggestion" />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="secondary"
+                  name="apply"
+                  value="yes"
+                >
+                  Übernehmen
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="tertiary"
+                  name="apply"
+                  value="no"
+                >
+                  Verwerfen
+                </Button>
+              </Form>
+            </Section>
+          )}
+          <ResultFor keys={['suggestion']} last={last} result={result} />
+
+          {approvedPhase && (
+            <Section id="kanaele" title="Status der Kanäle">
+              <ChannelStatusRows view={view} last={last} result={result} />
+            </Section>
+          )}
+
+          <Section
+            id="texte"
+            title="Texte"
+            description={
+              editable
+                ? 'Pro Kanal bearbeiten und speichern.'
+                : 'Nach der Freigabe nicht mehr änderbar.'
+            }
+            actions={
+              <div
+                className="flex flex-wrap gap-1"
+                role="group"
+                aria-label="Sprache"
+              >
+                {(
+                  [
+                    ['de', 'DE'],
+                    ['en', 'EN'],
+                    ['both', 'DE + EN nebeneinander'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <Button
+                    key={k}
+                    size="sm"
+                    variant={lang === k ? 'secondary' : 'ghost'}
+                    aria-pressed={lang === k}
+                    onPress={() => setLang(k)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            }
+          >
+            <Tabs className="w-full min-w-0">
+              <Tabs.ListContainer className="overflow-x-auto">
+                <Tabs.List aria-label="Kanäle">
+                  {active.map((c) => (
+                    <Tabs.Tab key={c.channel} id={c.channel}>
+                      <span className="flex items-center gap-1">
+                        {c.name} <ModeTape mode={c.mode} />
+                      </span>
+                      <Tabs.Indicator />
+                    </Tabs.Tab>
+                  ))}
+                </Tabs.List>
+              </Tabs.ListContainer>
+              {active.map((c) => (
+                <Tabs.Panel key={c.channel} id={c.channel} className="pt-3">
+                  <ChannelEditor
+                    ch={c}
+                    editable={editable}
+                    lang={lang}
+                    last={last}
+                    result={result}
+                  />
+                </Tabs.Panel>
+              ))}
+            </Tabs>
+          </Section>
+
+          <Section
+            id="bild"
+            title="Banner und Fotos"
+            actions={
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={bannerSrc(p.id, '4x5', view.bannerIds['4x5'], true)}
+                  className="button button--ghost button--sm inline-flex items-center"
+                >
+                  4:5 laden
+                </a>
+                <a
+                  href={bannerSrc(p.id, '16x9', view.bannerIds['16x9'], true)}
+                  className="button button--ghost button--sm inline-flex items-center"
+                >
+                  16:9 laden
+                </a>
+              </div>
+            }
+          >
+            <div className="grid gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
+              {view.hasBanner ? (
+                <img
+                  src={bannerSrc(p.id, '4x5', view.bannerIds['4x5'])}
+                  alt="Banner"
+                  className="w-40 rounded-lg"
+                />
+              ) : (
+                <span
+                  aria-hidden
+                  className="aspect-[4/5] w-40 rounded-lg bg-default"
+                />
+              )}
+              <div className="grid min-w-0 content-start gap-4">
+                <div className="grid gap-2">
+                  <span className="text-sm font-medium" id="swatch-label">
+                    Bild-Vorlage
+                  </span>
+                  <div
+                    className="flex flex-wrap gap-2"
+                    role="group"
+                    aria-labelledby="swatch-label"
+                  >
+                    {BANNER_COLORS.map((c) => (
+                      <Form method="post" key={c}>
+                        <input
+                          type="hidden"
+                          name="intent"
+                          value="banner_color"
+                        />
+                        <input type="hidden" name="color" value={c} />
+                        <button
+                          type="submit"
+                          aria-label={SWATCH[c][1]}
+                          aria-pressed={p.bannerColor === c}
+                          title={SWATCH[c][1]}
+                          className={`pm-swatch h-10 w-10 cursor-pointer rounded-full border-2 disabled:cursor-not-allowed disabled:opacity-50 ${
+                            p.bannerColor === c
+                              ? 'border-foreground ring-2 ring-surface ring-inset'
+                              : 'border-border'
+                          }`}
+                          style={{ background: SWATCH[c][0] }}
+                          disabled={!editable || busy('banner_color')}
+                        />
+                      </Form>
+                    ))}
+                  </div>
+                  <ResultFor
+                    keys={['banner_color']}
+                    last={last}
+                    result={result}
+                  />
+                </div>
+                {view.photos.map((ph) => (
+                  <Form
+                    method="post"
+                    key={ph.id}
+                    className="grid gap-2 border-t border-border pt-3"
+                  >
+                    <input type="hidden" name="intent" value="consent" />
+                    <input type="hidden" name="photoId" value={ph.id} />
+                    <div className="flex flex-wrap items-end gap-3">
+                      <img
+                        src={`/foto/${ph.id}`}
+                        alt="Foto"
+                        className="h-14 w-14 rounded-lg object-cover"
+                      />
+                      <label
+                        htmlFor={`consent-${ph.id}`}
+                        className="grid min-w-0 flex-1 basis-40 gap-1 text-sm font-medium"
+                      >
+                        Foto-Einwilligung
+                        <select
+                          id={`consent-${ph.id}`}
+                          name="consent"
+                          defaultValue={ph.consent}
+                          disabled={!editable}
+                          className="pm-input font-normal"
+                        >
+                          {CONSENTS.map((c) => (
+                            <option key={c} value={c}>
+                              {CONSENT_LABELS[c]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {editable && (
+                        <Button
+                          type="submit"
+                          variant="secondary"
+                          isPending={busy('consent', String(ph.id), 'photoId')}
+                        >
+                          Speichern
+                        </Button>
+                      )}
+                    </div>
+                    <ResultFor
+                      keys={[`consent:${ph.id}`]}
+                      last={last}
+                      result={result}
+                    />
+                  </Form>
+                ))}
+              </div>
+            </div>
+          </Section>
+
+          {(meetupCh || (p.type === 'event' && editable)) && (
+            <Section id="angaben" title="Angaben">
+              {meetupCh && (
+                <Form method="post" className="grid gap-2">
+                  <input type="hidden" name="intent" value="meetup_category" />
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label
+                      htmlFor="mcat"
+                      className="grid min-w-0 flex-1 basis-48 gap-1 text-sm font-medium"
+                    >
+                      Meetup-Kategorie
+                      <select
+                        id="mcat"
+                        name="category"
+                        defaultValue={p.meetupCategory ?? ''}
+                        disabled={!categoryEditable}
+                        className="pm-input font-normal"
+                      >
+                        <option value="">– bitte wählen –</option>
+                        {view.meetupCategories.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {categoryEditable && (
+                      <Button
+                        type="submit"
+                        variant="secondary"
+                        isPending={busy('meetup_category')}
+                      >
+                        Speichern
+                      </Button>
+                    )}
+                  </div>
+                  <ResultFor
+                    keys={['meetup_category']}
+                    last={last}
+                    result={result}
+                  />
+                </Form>
+              )}
+              {p.type === 'event' && editable && (
+                <Form
+                  method="post"
+                  className={`grid gap-2 ${meetupCh ? 'border-t border-border pt-3' : ''}`}
+                >
+                  <input type="hidden" name="intent" value="facts" />
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label
+                      htmlFor="endTime"
+                      className="grid gap-1 text-sm font-medium"
+                    >
+                      Ende
+                      <input
+                        id="endTime"
+                        name="endTime"
+                        type="time"
+                        defaultValue={p.facts.endTime ?? ''}
+                        className="pm-input w-36 font-normal"
+                      />
+                    </label>
+                    <label className="flex min-h-10 items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        name="isWorkshop"
+                        defaultChecked={!!p.facts.isWorkshop}
+                        className="h-4 w-4 accent-accent"
+                      />
+                      Workshop (Kategorie „Workshops“)
+                    </label>
+                    <Button
+                      type="submit"
+                      variant="secondary"
+                      isPending={busy('facts')}
+                    >
+                      Speichern
+                    </Button>
+                  </div>
+                  <ResultFor keys={['facts']} last={last} result={result} />
+                </Form>
+              )}
+            </Section>
+          )}
+
+          <Section
+            id="vorschau"
+            title="Vorschau"
+            description="So erscheint der Beitrag in den Kanälen."
+          >
+            <ChannelPreviews view={view} />
+          </Section>
+
+          {open && (
+            <Section
+              id="gefahr"
+              title="Gefahrenzone"
+              tone="danger"
+              description="Verworfene Beiträge werden nicht veröffentlicht."
+            >
               <Form
                 method="post"
                 onSubmit={(e) =>
@@ -752,63 +1031,16 @@ export default function RedaktionPost() {
                 <Button
                   type="submit"
                   variant="danger"
-                  className="w-full"
                   isPending={busy('discard')}
                   isDisabled={nav.state !== 'idle'}
                 >
                   Verwerfen
                 </Button>
               </Form>
-            )}
-          </div>
-          <div>
-            <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-              Automatische Checks
-            </h2>
-            <ul className="grid gap-1 text-sm">
-              {view.checks.map((c) => (
-                <li
-                  key={c.id}
-                  className={
-                    c.ok
-                      ? ''
-                      : c.level === 'block'
-                        ? 'text-[var(--danger)]'
-                        : 'text-[var(--warning)]'
-                  }
-                >
-                  {c.ok ? '✓' : '!'} {c.label}
-                </li>
-              ))}
-              {isAuthor && (
-                <li className="text-[var(--danger)]">
-                  ! Eigener Beitrag – jemand anderes muss freigeben
-                </li>
-              )}
-            </ul>
-          </div>
-          <div>
-            <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-              Verlauf
-            </h2>
-            <ul className="grid gap-1 text-sm">
-              {view.history.map((h) => (
-                <li key={h.id}>
-                  <b>@{h.actor}</b> {h.message} ·{' '}
-                  <time dateTime={h.at}>
-                    {new Date(h.at).toLocaleString('de-DE', {
-                      timeZone: 'Europe/Berlin',
-                      day: '2-digit',
-                      month: '2-digit',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </aside>
+              <ResultFor keys={['discard']} last={last} result={result} />
+            </Section>
+          )}
+        </div>
       </div>
     </Shell>
   );
