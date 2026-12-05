@@ -108,6 +108,47 @@ export const E2E_RULES: InterpretRule[] = [
       facts: { startTime: '18:00', places: 8, costs: 'kostenlos' },
     },
   },
+  // The real test chat (member-chats.ts, "Postomat").
+  {
+    match: 'Hey ich will was neues posten',
+    result: { intent: 'smalltalk_or_thanks' },
+  },
+  {
+    match: /^Ich hab den postomat gebaut, ein Matrix chatbot/,
+    result: {
+      intent: 'provide_info',
+      type: 'projekt',
+      facts: {
+        title: 'Postomat',
+        description:
+          'Ein Matrix-Chatbot, der das Medienteam entlastet: Mitglieder planen Posts und Events, der Bot macht die Textarbeit.',
+      },
+    },
+  },
+  {
+    // Both parts, as the bot reads them when they come in quick succession.
+    match:
+      'Es mit einer kleinen lokalen ki zum laufen zu kriegen ohne vor\nCloud',
+    result: {
+      intent: 'provide_info',
+      facts: {
+        trickiest:
+          'Es mit einer kleinen lokalen KI ohne Cloud zum Laufen zu kriegen',
+      },
+    },
+  },
+  { match: 'Ich hab kleines', result: { intent: 'decline_photo' } },
+  { match: 'Ich habe keines', result: { intent: 'decline_photo' } },
+  { match: 'Geht nicht', result: { intent: 'decline_photo' } },
+  { match: 'Abbrechen', result: { intent: 'cmd_cancel' } },
+  {
+    match: 'Sounds terrible and has spelling/syntax issues',
+    result: {
+      intent: 'request_text_change',
+      instruction:
+        'besser formulieren, Rechtschreibung und Grammatik korrigieren',
+    },
+  },
   {
     match: 'Ich habe eine Nixie-Uhr gebaut',
     result: {

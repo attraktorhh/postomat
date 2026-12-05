@@ -161,6 +161,8 @@ export class Harness {
       NEXTCLOUD_USERNAME: this.webdav.username,
       NEXTCLOUD_PASSWORD: this.webdav.password,
       MEETUP_ICAL_URL: this.meetup.url,
+      // Only messages sent while the bot is busy are merged (see dmBurst).
+      DM_MERGE_MS: '0',
     });
     this.deps = {
       db: this.db.db,
@@ -246,6 +248,36 @@ export class Harness {
       body: text,
       content: { msgtype: 'm.text', body: text },
     });
+    await this.queue.drain();
+    return this.matrix.sent
+      .slice(before)
+      .filter((m) => m.roomId === roomId)
+      .map((m) => m.body);
+  }
+
+  /**
+   * Several DMs sent at once, as a member typing fast: the bot reads them as
+   * one message. Returns the replies to all of them.
+   */
+  async dmBurst(
+    user: string,
+    texts: string[],
+    roomId = ROOMS.dmLena,
+  ): Promise<string[]> {
+    const before = this.matrix.sent.length;
+    const handled = texts.map((text) => {
+      this.sentTexts.push({ user, text, thread: false });
+      return this.bot.handle({
+        kind: 'message',
+        roomId,
+        eventId: this.id(),
+        sender: user,
+        msgtype: 'm.text',
+        body: text,
+        content: { msgtype: 'm.text', body: text },
+      });
+    });
+    await Promise.all(handled);
     await this.queue.drain();
     return this.matrix.sent
       .slice(before)

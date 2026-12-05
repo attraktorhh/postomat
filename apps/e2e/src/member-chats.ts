@@ -5,7 +5,7 @@
  */
 import { Harness, testPhoto } from './harness.ts';
 
-export type Step = { say: string } | { photo: true };
+export type Step = { say: string } | { burst: string[] } | { photo: true };
 
 /** What the member answers when the bot asks for it. */
 export type Answer =
@@ -30,11 +30,14 @@ export type Answer =
 export interface Scenario {
   name: string;
   opening: Step[];
-  answers: Partial<Record<Answer, Step>>;
+  /** One step, or several for the same question asked again, in order. */
+  answers: Partial<Record<Answer, Step | Step[]>>;
   review: Step[];
 }
 
 const say = (text: string): Step => ({ say: text });
+/** Several messages sent quickly, before the bot answers. */
+const burst = (...texts: string[]): Step => ({ burst: texts });
 const PHOTO: Step = { photo: true };
 
 export const MEMBER = '@lena:localhost';
@@ -109,6 +112,43 @@ export const SCENARIOS: Scenario[] = [
     review: [say('ach, und eigentlich erst ab 15 Uhr'), say('abschicken')],
   },
   {
+    // A real test chat with a small model (Ministral 3B, 2026-12-05) that went
+    // wrong: the answer in two messages, the trickiest part embellished, the
+    // same photo question to every "hab keins", Markdown and typos in the
+    // texts, and the criticism of the texts read as a plain "no".
+    name: 'Postomat (Projekt, echter Test-Chat)',
+    opening: [
+      say('Hey ich will was neues posten'),
+      say(
+        'Ich hab den postomat gebaut, ein Matrix chatbot der unsere Medien Team entlastet und es Mitgliedern erlaubt Social Media Posts und Events zu planen ohne für jedes Detail zum Medien Team zu laufen und der bot kümmert sich um die Text Arbeit Planung und so weiter',
+      ),
+    ],
+    answers: {
+      title: say('Postomat'),
+      description: say(
+        'Ein Matrix-Chatbot, der das Medienteam entlastet: Mitglieder planen Posts und Events, der Bot macht die Textarbeit.',
+      ),
+      trickiest: burst(
+        'Es mit einer kleinen lokalen ki zum laufen zu kriegen ohne vor',
+        'Cloud',
+      ),
+      photo: [
+        say('Ich hab kleines'),
+        say('Ich habe keines'),
+        say('Geht nicht'),
+        say('Abbrechen'),
+        PHOTO,
+      ],
+      confirm: say('Nein'),
+      consent: say('3'),
+      type: say('2'),
+    },
+    review: [
+      say('Sounds terrible and has spelling/syntax issues'),
+      say('abschicken'),
+    ],
+  },
+  {
     name: '3D-Druck (Abbruch)',
     opening: [
       say('Ich möchte einen 3D-Druck-Workshop machen'),
@@ -164,6 +204,17 @@ export async function playChat(
   const chat: ChatResult = { name: sc.name, done: false, turns: [] };
   const opening = [...sc.opening];
   const review = [...sc.review];
+  const answers = new Map(
+    Object.entries(sc.answers).map(([k, v]) => [
+      k as Answer,
+      Array.isArray(v) ? [...v] : [v],
+    ]),
+  );
+  // The last answer for a question repeats when it is asked again.
+  const answer = (want: Answer): Step | undefined => {
+    const list = answers.get(want);
+    return list && list.length > 1 ? list.shift() : list?.[0];
+  };
   let photo: Buffer | undefined;
   let last = '';
   let summarySeen = false;
@@ -172,7 +223,7 @@ export async function playChat(
     const want = asked(last);
     const step =
       opening.shift() ??
-      (want && sc.answers[want]) ??
+      (want && answer(want)) ??
       (summarySeen ? review.shift() : undefined) ??
       (!sentSubmit && summarySeen ? say('abschicken') : undefined);
     if (!step) break;
@@ -181,9 +232,16 @@ export async function playChat(
     const bot =
       'say' in step
         ? await h.dm(MEMBER, step.say)
-        : await h.photo(MEMBER, (photo ??= await testPhoto()));
+        : 'burst' in step
+          ? await h.dmBurst(MEMBER, step.burst)
+          : await h.photo(MEMBER, (photo ??= await testPhoto()));
     const turn: Turn = {
-      user: 'say' in step ? step.say : '📷 [Foto]',
+      user:
+        'say' in step
+          ? step.say
+          : 'burst' in step
+            ? step.burst.join(' ⏎ ')
+            : '📷 [Foto]',
       bot,
       ms: performance.now() - t,
     };

@@ -7,6 +7,7 @@ import {
   isComplete,
   openQuestion,
   NOT_UNDERSTOOD,
+  PHOTO_REQUIRED_PROJEKT,
   REVIEW_NOT_YET,
   TEXTS_PENDING,
   TEXT_CHANGE_QUESTION,
@@ -256,9 +257,8 @@ describe('AI-driven dialog', () => {
     expect(replies[0][0]).toContain('Cool, ein Projekt!');
     expect(replies[0][0]).toContain('Was hast du gebaut?');
     expect(replies[1][0]).toBe('Was war das Kniffligste?');
-    expect(replies[3]).toEqual([
-      'Schick mir bitte ein Foto davon. Für Projekte brauche ich mindestens eins.',
-    ]);
+    // "Hab keins": a Projekt needs a photo; say so and offer the way out.
+    expect(replies[3]).toEqual([PHOTO_REQUIRED_PROJEKT]);
     expect(effects).toEqual(['set_consent', 'summary']);
   });
 
@@ -521,10 +521,13 @@ describe('dialog edge cases (review findings)', () => {
     }
   });
 
-  it('"nein" to the summary is understood', () => {
+  it('"nein" to the summary is understood; the next message is the wish', () => {
     const r = advanceDialog(review(), msg({ intent: 'confirm_no' }), deps);
     expect(r.replies).toEqual([REVIEW_NOT_YET]);
     expect(r.effects).toEqual([]);
+    // However the AI files "die Rechtschreibung", it is the text wish.
+    const wish = advanceDialog(r.state, msg({ intent: 'unclear' }), deps);
+    expect(wish.effects).toEqual([{ kind: 'change_request', instruction: '' }]);
   });
 
   it('while the summary is missing the open question asks for "nochmal"', () => {

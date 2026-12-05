@@ -13,6 +13,7 @@ import {
 } from '@postomat/core';
 import { createAiFromEnv, isAiError } from '../src/index.ts';
 
+/** A RegExp matches the field's text (e.g. "contains X, not Y"). */
 type Expected = Partial<
   Pick<Interpretation, 'intent' | 'type' | 'consent'> &
     Record<keyof ReturnType<typeof emptyAiFacts>, unknown>
@@ -219,6 +220,47 @@ const CASES: Case[] = [
     context: { expecting: 'submit', type: 'event' },
     expect: { intent: 'request_text_change' },
   },
+  // From a real test chat (Ministral 3B, 2026-12-05) that went wrong.
+  {
+    name: 'test chat: a project in one long sentence',
+    text: 'Ich hab den postomat gebaut, ein Matrix chatbot der unsere Medien Team entlastet und es Mitgliedern erlaubt Social Media Posts und Events zu planen ohne für jedes Detail zum Medien Team zu laufen und der bot kümmert sich um die Text Arbeit Planung und so weiter',
+    now: MON,
+    expect: { intent: 'provide_info', type: 'projekt', title: /^postomat$/i },
+  },
+  {
+    name: 'test chat: the trickiest part in the member’s words, nothing added',
+    text: 'Es mit einer kleinen lokalen ki zum laufen zu kriegen ohne vor\nCloud',
+    now: MON,
+    context: {
+      expecting: 'trickiest',
+      type: 'projekt',
+      facts: { title: 'Postomat' },
+    },
+    // The bot stores the member's words for this answer (inOwnWords); still,
+    // a model that adds things here adds them elsewhere too.
+    expect: {
+      intent: 'provide_info',
+      trickiest: /^(?!.*(stabil|raspberry)).*cloud/is,
+    },
+  },
+  {
+    name: 'test chat: no photo, with a typo',
+    text: 'Ich hab kleines',
+    now: MON,
+    context: {
+      expecting: 'photo',
+      type: 'projekt',
+      facts: { title: 'Postomat' },
+    },
+    expect: { intent: 'decline_photo' },
+  },
+  {
+    name: 'test chat: criticism of the texts in English',
+    text: 'Sounds terrible and has spelling/syntax issues',
+    now: MON,
+    context: { expecting: 'submit', type: 'projekt' },
+    expect: { intent: 'request_text_change' },
+  },
   {
     name: 'answer to a Rückfrage',
     text: 'Ab 12 Jahren',
@@ -294,9 +336,11 @@ for (const c of CASES) {
   };
   const wrong = Object.entries(c.expect).filter(([k, v]) => {
     const ok =
-      k === 'costs'
-        ? String(norm(got[k]) ?? '').includes(String(norm(v)))
-        : norm(got[k]) === norm(v);
+      v instanceof RegExp
+        ? v.test(String(got[k] ?? ''))
+        : k === 'costs'
+          ? String(norm(got[k]) ?? '').includes(String(norm(v)))
+          : norm(got[k]) === norm(v);
     count(k, ok);
     return !ok;
   });
