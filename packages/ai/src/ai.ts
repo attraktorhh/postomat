@@ -168,9 +168,9 @@ Intents:
   Ist die Antwort mehrdeutig, nutze intent unclear.
 - decline_photo: Hat kein Foto oder will keins schicken ("nö", "hab keins", "ohne Foto").
 - skip_optional: Will die gestellte (optionale) Frage überspringen ("weiter", "-", "egal", "weiß ich noch nicht").
-- confirm_submit: Will die gezeigte Zusammenfassung ans Medienteam schicken ("abschicken", "passt, schick's ab"; "ja" nur, wenn erwartet = submit).
+- confirm_submit: Will die gezeigte Zusammenfassung ans Medienteam schicken ("abschicken", "passt, schick's ab"; "ja" nur, wenn erwartet = submit). Nie bei Kritik oder einem Änderungswunsch ("schreib alles neu").
 - confirm_yes / confirm_no: Ja/Nein auf eine offene Bestätigungsfrage (pendingConfirmation) oder eine Ja/Nein-Frage. Ist eine Bestätigungsfrage offen, ist jede Zustimmung confirm_yes ("jo", "weg damit", "klar, lösch es").
-- request_text_change: Will nur die Formulierung der Texte geändert haben (Ton, Länge, etwas erwähnen) oder kritisiert sie ("klingt komisch", "Rechtschreibfehler", auch auf Englisch); instruction = was geändert werden soll. Ändert die Nachricht eine Angabe (Titel, Datum, Uhrzeit, Plätze, Kosten, Zielgruppe, Beschreibung), ist das provide_info mit den neuen facts.
+- request_text_change: Will nur die Formulierung der Texte geändert haben (Ton, Länge, etwas erwähnen) oder kritisiert sie ("klingt komisch", "Rechtschreibfehler", "schreib alles neu", auch auf Englisch); instruction = was geändert werden soll. Ist erwartet = text_change, ist die Nachricht der Änderungswunsch. Ändert die Nachricht eine Angabe (Titel, Datum, Uhrzeit, Plätze, Kosten, Zielgruppe, Beschreibung), ist das provide_info mit den neuen facts.
 - note_for_team: Ein Hinweis fürs Medienteam, der keine Angabe ist; text = der Hinweis.
 - answer_rueckfrage: Antwort auf die offene Rückfrage des Medienteams (openRueckfrage). Enthält sie Angaben, trage sie zusätzlich in facts ein.
 - smalltalk_or_thanks: Begrüßung, Dank, Smalltalk.
@@ -213,7 +213,7 @@ decline_photo: hat kein Foto oder will keins schicken
 skip_optional: überspringt die Frage ("weiter", "-", "egal", "weiß ich noch nicht")
 confirm_submit: will abschicken ("abschicken", "passt, schick's ab")
 confirm_yes, confirm_no: Ja oder Nein auf die offene Bestätigung
-request_text_change: will die Formulierung der Texte ändern oder kritisiert sie ("zu lang", "klingt komisch", "Rechtschreibfehler", auch auf Englisch); setze instruction
+request_text_change: will die Formulierung der Texte ändern oder kritisiert sie ("zu lang", "klingt komisch", "Rechtschreibfehler", "schreib alles neu", auch auf Englisch); setze instruction. Bei Erwartet: text_change ist die Nachricht der Änderungswunsch
 note_for_team: Hinweis fürs Medienteam, keine Angabe; setze text
 answer_rueckfrage: Antwort auf die offene Rückfrage des Medienteams
 smalltalk_or_thanks: Gruß, Dank, Smalltalk
@@ -246,7 +246,9 @@ Erwartet: places. Nachricht: weiß ich noch nicht
 Erwartet: consent. Nachricht: 2
 {"intent":"answer_consent","consent":"nicht_gefragt"}
 Erwartet: submit. Nachricht: Klingt hölzern und hat Tippfehler
-{"intent":"request_text_change","instruction":"flüssiger formulieren, Tippfehler korrigieren"}`;
+{"intent":"request_text_change","instruction":"flüssiger formulieren, Tippfehler korrigieren"}
+Erwartet: text_change. Nachricht: Schreib alles neu
+{"intent":"request_text_change","instruction":"alles neu schreiben"}`;
 
 const COMPACT_TEXT_RULES = `${STYLE}
 Schreibe aus den Angaben die Texte für Instagram, Website und Meetup. Antworte nur mit JSON.
@@ -299,6 +301,8 @@ const FITTING: Record<string, Intent[]> = {
     'confirm_no',
     'request_text_change',
   ],
+  // After "nein" to the summary: the message is the wish, never a submit.
+  text_change: ['request_text_change'],
   retry: ['retry'],
   photo: ['decline_photo', 'skip_optional'],
   none: ['choose_type'],

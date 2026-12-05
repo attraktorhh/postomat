@@ -576,6 +576,57 @@ describe('scenarios', () => {
     expect(p.note).toBe('Bitte nicht vor Montag posten');
   });
 
+  // The real test chat: the model read the criticism as "nein" and then
+  // "Schreib alles neu" as "abschicken" – the post went to the Medienteam.
+  it('never submits a rewrite wish, however the AI reads it', async () => {
+    h.ai.addRules(
+      {
+        match: 'Sounds terrible and has spelling/syntax issues',
+        result: { intent: 'confirm_no' },
+      },
+      { match: 'Schreib alles neu', result: { intent: 'confirm_submit' } },
+      { match: 'Nein', result: { intent: 'confirm_no' } },
+    );
+    await collectEvent(h);
+    const texts = () => h.ai.calls.filter((c) => c.kind === 'texts');
+    const before = texts().length;
+    const adjusted =
+      'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz.';
+
+    // "nein" with the criticism: the criticism is the wish.
+    let r = await h.dm(LENA, 'Sounds terrible and has spelling/syntax issues');
+    expect(r.at(-1)).toBe(adjusted);
+    expect(texts()).toHaveLength(before + 1);
+    expect(texts().at(-1)!.input['aenderungswunsch']).toBe(
+      'Sounds terrible and has spelling/syntax issues',
+    );
+
+    // A wish right after the summary.
+    r = await h.dm(LENA, 'Schreib alles neu');
+    expect(r.at(-1)).toBe(adjusted);
+    expect(texts().at(-1)!.input['aenderungswunsch']).toBe('Schreib alles neu');
+
+    // After a plain "Nein" the AI is told to expect the wish …
+    r = await h.dm(LENA, 'Nein');
+    expect(r).toEqual([
+      'Okay, noch nicht. Schreib mir, was ich ändern soll, oder „abbrechen“, um den Entwurf zu verwerfen.',
+    ]);
+    r = await h.dm(LENA, 'Schreib alles neu');
+    const interp = h.ai.calls.filter((c) => c.kind === 'interpret').at(-1)!;
+    expect(interp.input['kontext']).toMatchObject({ erwartet: 'text_change' });
+    expect(r.at(-1)).toBe(adjusted);
+
+    let [p] = await h.db.db.select().from(posts);
+    expect(p.status).toBe('sammeln');
+    expect(texts()).toHaveLength(before + 3);
+
+    // … and "abschicken" still submits.
+    await h.dm(LENA, 'Nein');
+    await h.dm(LENA, 'abschicken');
+    [p] = await h.db.db.select().from(posts);
+    expect(p.status).toBe('zur_freigabe');
+  });
+
   describe('Meetup candidate question (AI reads the reply)', () => {
     async function ask(): Promise<string> {
       await collectEvent(h);

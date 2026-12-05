@@ -2,8 +2,11 @@ import {
   advanceDialog,
   initialDialogState,
   interpretContext,
+  isBareNo,
   isComplete,
   openQuestion,
+  readsAsChangeWish,
+  readsAsSubmit,
   validateAiFacts,
   type DialogEffect,
   type DialogInput,
@@ -458,6 +461,39 @@ export class BotService {
       }
       await this.say(roomId, DM.keepGoing);
     }
+
+    // Submitting needs the member's own words ("abschicken", "passt"), not
+    // only the model's reading: a small model took "Schreib alles neu" as a
+    // submit. A wish or criticism becomes the text change instead.
+    const inReview =
+      !!draft &&
+      state.step === 'review' &&
+      !state.expecting &&
+      !state.summaryPending;
+    if (interp.intent === 'confirm_submit' && !readsAsSubmit(text))
+      interp =
+        inReview && (state.awaitingTextChange || readsAsChangeWish(text))
+          ? { ...interp, intent: 'request_text_change', instruction: text }
+          : { ...interp, intent: 'unclear' };
+    // "nein, klingt furchtbar": the "nein" comes with the wish.
+    if (
+      inReview &&
+      !state.awaitingTextChange &&
+      interp.intent === 'confirm_no' &&
+      !isBareNo(text)
+    )
+      interp = { ...interp, intent: 'request_text_change', instruction: text };
+    // Waiting for the wish, a plain "abschicken" still submits.
+    if (
+      inReview &&
+      state.awaitingTextChange &&
+      interp.intent !== 'confirm_submit' &&
+      readsAsSubmit(text) &&
+      /^\W*(ab\s*schicken|absenden|einreichen|schick'?s?\s+(es\s+)?ab|submit)\W*$/iu.test(
+        text,
+      )
+    )
+      interp = { ...interp, intent: 'confirm_submit' };
 
     // "ja" to the summary means "abschicken".
     if (

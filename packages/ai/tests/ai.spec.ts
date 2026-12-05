@@ -678,6 +678,14 @@ describe('allowedIntents (compact questionnaire)', () => {
     expect(title).not.toContain('answer_consent');
   });
 
+  it('after "nein" to the summary only the wish fits, never a submit', () => {
+    const a = allowedIntents(ctx({ expecting: 'text_change' }));
+    expect(a).toContain('request_text_change');
+    expect(a).toContain('cmd_cancel');
+    for (const i of ['confirm_submit', 'confirm_yes', 'confirm_no'] as const)
+      expect(a).not.toContain(i);
+  });
+
   it('the review allows submit, yes/no and a text wish', () => {
     expect(allowedIntents(ctx({ expecting: 'submit' }))).toEqual(
       expect.arrayContaining([
