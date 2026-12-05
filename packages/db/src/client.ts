@@ -17,6 +17,12 @@ export interface DbHandle {
 
 export function createDb(url: string, max = 10): DbHandle {
   const pool = new pg.Pool({ connectionString: url, max });
+  // An idle client that loses its connection (Postgres restart, network)
+  // emits 'error' on the pool. Without a listener Node throws and the whole
+  // process dies; the pool drops that client and reconnects on the next query.
+  pool.on('error', (e) =>
+    console.error(`[db] idle connection lost: ${e.message}`),
+  );
   const db = drizzle(pool, { schema });
   return { db, pool, close: () => pool.end() };
 }
