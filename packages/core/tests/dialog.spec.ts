@@ -8,6 +8,7 @@ import {
   isComplete,
   openQuestion,
   readsAsChangeWish,
+  readsAsNewPost,
   readsAsSubmit,
   NOT_UNDERSTOOD,
   PHOTO_REQUIRED_PROJEKT,
@@ -564,6 +565,20 @@ describe('dialog edge cases (review findings)', () => {
     ['hmm', false],
   ])('readsAsSubmit(%j) = %s', (text, yes) => {
     expect(readsAsSubmit(text)).toBe(yes);
+  });
+
+  it.each([
+    [
+      'Ich möchte einen Blogbeitrag für die nächste makerfaire machen, wo Attraktor wieder einen Stand hat.',
+      true,
+    ],
+    ['ich will noch einen Beitrag über den Lasercutter machen', true],
+    ['Lass uns einen neuen Post zum Sommerfest machen', true],
+    ['Ich möchte im Beitrag noch die Kosten erwähnen', false],
+    ['Ich möchte einen anderen Text im Beitrag', false],
+    ['abschicken', false],
+  ])('readsAsNewPost(%j) = %s', (text, yes) => {
+    expect(readsAsNewPost(text)).toBe(yes);
   });
 
   it('tells a wish from a plain "nein"', () => {

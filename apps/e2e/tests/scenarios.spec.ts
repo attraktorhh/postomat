@@ -660,6 +660,37 @@ describe('scenarios', () => {
     expect(after.status).toBe('verworfen');
   });
 
+  it('a new post while a finished draft waits asks first and keeps the message', async () => {
+    await collectEvent(h);
+    const wish =
+      'Ich möchte einen Blogbeitrag für die nächste Maker Faire machen, wo Attraktor wieder einen Stand hat.';
+    expect(await h.dm(LENA, wish)).toEqual([
+      'Dein Entwurf „Lötkurs für Anfänger“ ist noch nicht abgeschickt. Verwerfen und neu anfangen? (ja/nein) Soll er erst ans Medienteam, antworte „abschicken“ und schreib mir danach den neuen Beitrag.',
+    ]);
+    let [old] = await h.db.db.select().from(posts);
+    expect(old.facts.title).toBe('Lötkurs für Anfänger');
+    // "ja": the old draft goes, the message starts the new one.
+    const r = await h.dm(LENA, 'ja');
+    expect(r.join('\n')).toContain('Attraktor-Stand auf der Maker Faire');
+    const all = await h.db.db.select().from(posts).orderBy(posts.id);
+    [old] = all;
+    expect(old.status).toBe('verworfen');
+    expect(all[1].facts.title).toBe('Attraktor-Stand auf der Maker Faire');
+  });
+
+  it('"abschicken" to "neu anfangen?" submits the finished draft', async () => {
+    await collectEvent(h);
+    await h.dm(
+      LENA,
+      'Ich möchte einen Blogbeitrag für die nächste Maker Faire machen, wo Attraktor wieder einen Stand hat.',
+    );
+    const r = await h.dm(LENA, 'abschicken');
+    expect(r[0]).toBe('Okay, dann machen wir weiter.');
+    const [p] = await h.db.db.select().from(posts);
+    expect(p.status).not.toBe('sammeln');
+    expect(p.status).not.toBe('verworfen');
+  });
+
   it('takes a repeated cancel command as the yes to "verwerfen?"', async () => {
     await h.dm(LENA, 'Ich will am 11.12. einen Lötkurs machen');
     expect(await h.dm(LENA, 'abbrechen')).toEqual([

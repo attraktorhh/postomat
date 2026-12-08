@@ -6,6 +6,7 @@ import {
   isComplete,
   openQuestion,
   readsAsChangeWish,
+  readsAsNewPost,
   readsAsSubmit,
   validateAiFacts,
   type DialogEffect,
@@ -18,6 +19,7 @@ import {
   type PendingConfirmation,
 } from '@postomat/core';
 import { isAiError } from '@postomat/ai';
+import { readLinks } from './links.ts';
 import {
   and,
   conversations,
@@ -390,10 +392,16 @@ export class BotService {
     }
   }
 
-  private confirmationText(pending: PendingConfirmation, draft: Post): string {
+  private confirmationText(
+    pending: PendingConfirmation,
+    draft: Post,
+    state: DialogState,
+  ): string {
     const title = draft.facts.title ?? 'ohne Titel';
-    return pending === 'cancel'
-      ? DM.confirmCancel(title)
+    if (pending === 'cancel') return DM.confirmCancel(title);
+    // A finished draft may still be wanted: say how to send it first.
+    return state.step === 'review' && isComplete(state)
+      ? DM.confirmNewUnsent(title)
       : DM.confirmNew(title);
   }
 
@@ -416,8 +424,11 @@ export class BotService {
       : null;
     const pending =
       draft && state.pendingConfirmation
-        ? this.confirmationText(state.pendingConfirmation, draft)
+        ? this.confirmationText(state.pendingConfirmation, draft, state)
         : null;
+
+    // "Alle Infos hier: https://…": the page may hold the date and place.
+    const linkInfo = await readLinks(text, deps.fetch);
 
     let interp: Interpretation;
     try {
@@ -426,6 +437,7 @@ export class BotService {
         context: interpretContext(state, {
           openRueckfrage: rueckfrage,
           pendingConfirmation: pending,
+          linkInfo,
         }),
         now: deps.now(),
       });
@@ -445,14 +457,14 @@ export class BotService {
           interp.intent === 'cmd_cancel') ||
         (state.pendingConfirmation === 'new' && interp.intent === 'cmd_new');
       if (interp.intent === 'confirm_yes' || repeated)
-        return this.confirmed(evt, draft, state.pendingConfirmation);
+        return this.confirmed(evt, draft, state);
       if (interp.intent === 'unclear') {
         // Neither yes nor no: ask again, the draft stays as it is.
         await this.say(roomId, `${NOT_UNDERSTOOD} ${pending}`);
         return;
       }
       // Any other answer keeps the draft.
-      state = { ...state, pendingConfirmation: null };
+      state = { ...state, pendingConfirmation: null, pendingNewText: null };
       await this.saveConversation(sender, { state, postId: draft.id });
       if (interp.intent === 'confirm_no') {
         const open = openQuestion(state);
@@ -495,6 +507,16 @@ export class BotService {
     )
       interp = { ...interp, intent: 'confirm_submit' };
 
+    // "Ich möchte einen Beitrag über …" while a finished draft waits for
+    // „abschicken“ starts a new post: a small model filed it as unclear.
+    if (
+      inReview &&
+      !state.awaitingTextChange &&
+      readsAsNewPost(text) &&
+      !['cmd_new', 'cmd_cancel', 'confirm_submit'].includes(interp.intent)
+    )
+      interp = { ...interp, intent: 'cmd_new' };
+
     // "ja" to the summary means "abschicken".
     if (
       draft &&
@@ -520,7 +542,10 @@ export class BotService {
         return this.askConfirmation(sender, roomId, draft, state, 'cancel');
       case 'cmd_new':
         if (draft)
-          return this.askConfirmation(sender, roomId, draft, state, 'new');
+          return this.askConfirmation(sender, roomId, draft, state, 'new', {
+            // The message says what the new post is about: keep it for "ja".
+            pendingNewText: readsAsNewPost(text) ? text : null,
+          });
         await this.saveConversation(sender, {
           state: initialDialogState(),
           postId: null,
@@ -588,23 +613,26 @@ export class BotService {
     draft: Post,
     state: DialogState,
     pending: PendingConfirmation,
+    extra: Pick<DialogState, 'pendingNewText'> = {},
   ): Promise<void> {
-    await this.saveConversation(sender, {
-      state: { ...state, pendingConfirmation: pending },
-      postId: draft.id,
-    });
-    await this.say(roomId, this.confirmationText(pending, draft));
+    const next = {
+      ...state,
+      pendingConfirmation: pending,
+      pendingNewText: extra.pendingNewText ?? null,
+    };
+    await this.saveConversation(sender, { state: next, postId: draft.id });
+    await this.say(roomId, this.confirmationText(pending, draft, next));
   }
 
   /** "ja" to "Entwurf verwerfen?" (cancel, or new while a draft exists). */
   private async confirmed(
     evt: Extract<MatrixIncoming, { kind: 'message' }>,
     draft: Post,
-    pending: PendingConfirmation,
+    state: DialogState,
   ): Promise<void> {
     const { sender, roomId } = evt;
     await discardPost(this.deps, draft.id, localpart(sender));
-    if (pending === 'cancel') {
+    if (state.pendingConfirmation === 'cancel') {
       await this.saveConversation(sender, { state: null, postId: null });
       await this.say(roomId, DM.cancelled);
       return;
@@ -613,6 +641,13 @@ export class BotService {
       state: initialDialogState(),
       postId: null,
     });
+    // "Ich möchte einen Beitrag über …": that message starts the new post.
+    if (state.pendingNewText)
+      return this.onText(
+        evt,
+        await this.conversation(sender, roomId),
+        state.pendingNewText,
+      );
     await this.say(roomId, dmGreeting(await this.nameOf(sender)));
   }
 

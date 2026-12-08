@@ -81,6 +81,8 @@ export const DM = {
     `Deinen Entwurf „${title}“ verwerfen? (ja/nein)`,
   confirmNew: (title: string) =>
     `Du hast schon einen Entwurf „${title}“. Verwerfen und neu anfangen? (ja/nein)`,
+  confirmNewUnsent: (title: string) =>
+    `Dein Entwurf „${title}“ ist noch nicht abgeschickt. Verwerfen und neu anfangen? (ja/nein) Soll er erst ans Medienteam, antworte „abschicken“ und schreib mir danach den neuen Beitrag.`,
   keepGoing: 'Okay, dann machen wir weiter.',
   textsUpdated:
     'Ich habe die Texte angepasst. Antworte „abschicken“ oder ergänze im Browser eine Notiz fürs Medienteam.',

@@ -140,6 +140,8 @@ export interface InterpretContext {
   openRueckfrage: string | null;
   /** Open yes/no confirmation (question text). */
   pendingConfirmation: string | null;
+  /** What the pages linked in the message say (title, date, place), if any. */
+  linkInfo?: string | null;
 }
 
 /** Medienteam answer to "Ist eins davon das Meetup-Event …?". */
