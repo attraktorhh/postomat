@@ -43,6 +43,12 @@ export interface DialogState {
   /** The summary could not be built (AI failure); "nochmal" retries it. */
   summaryPending?: boolean;
   pendingConfirmation?: PendingConfirmation | null;
+  /**
+   * The message that asked for a new post while a draft was open ("Ich
+   * möchte einen Beitrag über …"). After "ja, neu anfangen" it starts the
+   * new draft, so the member does not have to write it again.
+   */
+  pendingNewText?: string | null;
   /** "Text ändern" without saying what: the next message is the wish. */
   awaitingTextChange?: boolean;
 }
@@ -57,6 +63,7 @@ export const initialDialogState = (): DialogState => ({
   photoDeclined: false,
   summaryPending: false,
   pendingConfirmation: null,
+  pendingNewText: null,
   awaitingTextChange: false,
 });
 
@@ -258,6 +265,18 @@ export function readsAsChangeWish(text: string): boolean {
   return CHANGE_WORDS.test(text);
 }
 
+const NEW_POST =
+  /\b(ich\s+(möchte|moechte|will|würde\s+gerne?|wuerde\s+gerne?|hätte\s+gerne?)|lass\s+uns|kannst\s+du|können\s+wir)\b[^.!?\n]{0,40}?\b(einen?|noch\s+einen?|neuen?|weiteren?|anderen?)\s+(\p{L}+\s+)?\p{L}*(beitrag|post|event|projekt)\b/iu;
+
+/**
+ * The message starts a new post ("Ich möchte einen Blogbeitrag für die
+ * Maker Faire machen"). With a finished draft open, a small model read such
+ * a message as an unclear answer to „abschicken?“.
+ */
+export function readsAsNewPost(text: string): boolean {
+  return NEW_POST.test(text);
+}
+
 /** A plain „nein“ without a wish ("nein", "nö", "noch nicht"). */
 export function isBareNo(text: string): boolean {
   return /^\s*(nein|ne|nee|nö|nope|no|noch nicht|not yet|lieber nicht)\s*[.!]*\s*$/iu.test(
@@ -276,6 +295,7 @@ export function interpretContext(
   extra: {
     openRueckfrage?: string | null;
     pendingConfirmation?: string | null;
+    linkInfo?: string | null;
   },
 ): InterpretContext {
   return {
@@ -287,6 +307,7 @@ export function interpretContext(
     hasPhoto: state.photoCount > 0,
     openRueckfrage: extra.openRueckfrage ?? null,
     pendingConfirmation: extra.pendingConfirmation ?? null,
+    linkInfo: extra.linkInfo ?? null,
   };
 }
 
@@ -741,6 +762,7 @@ function handlePhoto(state: DialogState, photoId: number): DialogResult {
     step: state.step === 'idle' ? 'collect' : state.step,
     // A photo is no answer to "verwerfen?": the consent answer must not be read as one.
     pendingConfirmation: null,
+    pendingNewText: null,
     awaitingTextChange: false,
   };
   if (state.expecting === 'consent') {

@@ -175,10 +175,12 @@ Intents:
 - answer_rueckfrage: Antwort auf die offene Rückfrage des Medienteams (openRueckfrage). Enthält sie Angaben, trage sie zusätzlich in facts ein.
 - smalltalk_or_thanks: Begrüßung, Dank, Smalltalk.
 - cmd_help (Hilfe), cmd_status (eigene Beiträge/Status), cmd_new (neuen Beitrag beginnen), cmd_cancel (Entwurf verwerfen/abbrechen) – in jeder Formulierung.
+  cmd_new auch, wenn schon Angaben bekannt sind und die Nachricht einen ANDEREN Beitrag beschreibt ("Ich möchte einen Beitrag über …" zu einem anderen Thema als dem bekannten Titel).
 - retry: Will etwas, das eben nicht geklappt hat, noch einmal versuchen ("nochmal").
 - unclear: Nichts davon passt sicher.
 
 Angaben (facts): Fülle nur Felder, die DIESE Nachricht nennt oder korrigiert, alle anderen = null. Erfinde nichts.
+- linkInhalt ist, was auf den verlinkten Seiten steht. Angaben daraus (Datum, Uhrzeit, Ort, Thema) darfst du übernehmen, wenn sie zum Beitrag der Nachricht passen. Ein Datum in der Vergangenheit lässt du weg.
 - Relative Angaben ("nächsten Freitag", "den Freitag danach", "morgen") rechnest du vom angegebenen Jetzt und den bekannten Angaben aus. "Den Freitag danach" = eine Woche nach dem bekannten Datum.
 - Uhrzeiten als HH:MM ("18 Uhr" → 18:00, "18–21 Uhr" → startTime 18:00, endTime 21:00).
 - costs kurz auf Deutsch: "5 € fürs Material" → "5 € Material"; "umsonst"/"gratis"/"nein" auf die Kostenfrage → "kostenlos".
@@ -219,7 +221,7 @@ answer_rueckfrage: Antwort auf die offene Rückfrage des Medienteams
 smalltalk_or_thanks: Gruß, Dank, Smalltalk
 cmd_help: fragt, was du kannst
 cmd_status: will die eigenen Beiträge sehen
-cmd_new: will einen neuen Beitrag anfangen
+cmd_new: will einen neuen Beitrag anfangen, auch wenn die Nachricht einen anderen Beitrag beschreibt als den mit "Bekannt"
 cmd_cancel: will den Entwurf verwerfen
 retry: "nochmal"
 unclear: nichts passt sicher
@@ -235,6 +237,7 @@ audience: Zielgruppe
 trickiest: beim Projekt das Kniffligste, mit den Worten des Mitglieds (Tippfehler korrigieren, nichts ergänzen)
 isWorkshop: true, wenn Teilnehmende etwas lernen oder selbst machen
 type: event oder projekt, wenn erkennbar
+Link-Inhalt: steht auf der verlinkten Seite. Angaben daraus (Datum, Uhrzeit, Ort, Thema) darfst du übernehmen, wenn sie zum Beitrag passen; ein Datum in der Vergangenheit lässt du weg
 
 Beispiele (Felder immer in dieser Reihenfolge):
 Nachricht: Ich mache am 12.03.2027 von 18 bis 21 Uhr einen Arduino-Workshop, max. 6 Leute, 10 € Material
@@ -248,7 +251,9 @@ Erwartet: consent. Nachricht: 2
 Erwartet: submit. Nachricht: Klingt hölzern und hat Tippfehler
 {"intent":"request_text_change","instruction":"flüssiger formulieren, Tippfehler korrigieren"}
 Erwartet: text_change. Nachricht: Schreib alles neu
-{"intent":"request_text_change","instruction":"alles neu schreiben"}`;
+{"intent":"request_text_change","instruction":"alles neu schreiben"}
+Erwartet: submit. Bekannt: title: Lötkurs. Nachricht: Ich möchte einen Beitrag über unseren Stand auf dem Sommerfest machen
+{"intent":"cmd_new"}`;
 
 const COMPACT_TEXT_RULES = `${STYLE}
 Schreibe aus den Angaben die Texte für Instagram, Website und Meetup. Antworte nur mit JSON.
@@ -455,6 +460,7 @@ function compactInterpretPrompt(
       ? `Offene Bestätigung: ${c.pendingConfirmation}`
       : null,
     c.openRueckfrage ? `Offene Rückfrage: ${c.openRueckfrage}` : null,
+    c.linkInfo ? `Link-Inhalt:\n${c.linkInfo}` : null,
     `Mögliche intents: ${allowedIntents(c).join(', ')}`,
     `Nachricht: ${text}`,
   ]
@@ -731,6 +737,7 @@ export function createAiService(
             fotoVorhanden: context.hasPhoto,
             offeneRueckfrage: context.openRueckfrage,
             pendingConfirmation: context.pendingConfirmation,
+            linkInhalt: context.linkInfo ?? null,
           },
           nachricht: text,
         }),

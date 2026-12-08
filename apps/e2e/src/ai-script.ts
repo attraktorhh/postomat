@@ -63,6 +63,18 @@ export const E2E_RULES: InterpretRule[] = [
     },
   },
   { match: 'abschicken', result: { intent: 'confirm_submit' } },
+  {
+    // A good model reads the facts; in review they must not overwrite the draft.
+    match: /^Ich möchte einen Blogbeitrag für die nächste Maker Faire machen/,
+    result: {
+      intent: 'provide_info',
+      type: 'event',
+      facts: {
+        title: 'Attraktor-Stand auf der Maker Faire',
+        description: 'Besuch uns an unserem Stand auf der Maker Faire.',
+      },
+    },
+  },
   { match: 'passt, schick’s ab', result: { intent: 'confirm_submit' } },
   { match: 'nochmal', result: { intent: 'retry' } },
   {

@@ -199,6 +199,17 @@ const CASES: Case[] = [
     expect: { intent: 'cmd_new' },
   },
   {
+    name: 'other post while a finished draft waits',
+    text: 'Ich möchte einen Blogbeitrag für die nächste Maker Faire machen, wo Attraktor wieder einen Stand hat. Alle Infos hier: https://maker-faire.de/hannover/',
+    now: MON,
+    context: {
+      expecting: 'submit',
+      type: 'event',
+      facts: { title: 'Mitmach-Stand auf der Jungen Altonale' },
+    },
+    expect: { intent: 'cmd_new' },
+  },
+  {
     name: 'submit in free wording',
     text: 'passt so, schick’s ab',
     now: MON,
